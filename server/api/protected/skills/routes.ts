@@ -11,5 +11,6 @@ export const skillRoutes = factory
   .get("/skills", ...skills.index)
   .get("/skills/:skillName", ...skills.show)
   .patch("/skills/:skillName", ...skills.update)
+  .delete("/skills/:skillName", ...skills.destroy)
   .get("/skills/:skillName/versions/:version/files", ...skillVersionFiles.index)
   .get("/skills/:skillName/versions/:version/download", ...skillVersionDownloads.index);

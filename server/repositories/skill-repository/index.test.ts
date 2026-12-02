@@ -194,4 +194,14 @@ describe("SkillRepository", () => {
     const row = await repository.findByName("one");
     expect(row.ok && row.value?.directoryId).toBe(DEFAULT_DIRECTORY_ID);
   });
+
+  test("deleteById は行を消し、不存在なら false", async () => {
+    const { db, repository } = setup();
+    await insertSkill(db, "s1", "one", "2026-01-01T00:00:00.000Z").run();
+
+    expect(await repository.deleteById("s1")).toEqual({ ok: true, value: true });
+    const row = await repository.findByName("one");
+    expect(row.ok && row.value).toBeNull();
+    expect(await repository.deleteById("s1")).toEqual({ ok: true, value: false });
+  });
 });

@@ -17,9 +17,11 @@ import {
   requireSkillAccess,
   type SkillPermissions
 } from "./access";
+import { deleteSkill } from "./delete-skill";
 import { moveSkill } from "./move-skill";
 import { pickLatest } from "./pick-latest";
 import { PREVIEW_MAX_BYTES, readPreviewText } from "./preview-text";
+import { toDetail } from "./to-detail";
 
 export { PREVIEW_MAX_BYTES };
 
@@ -70,23 +72,7 @@ export class SkillService {
 
     const filesResult = await this.deps.files.listByVersionId(latest.id);
     if (!filesResult.ok) return filesResult;
-    return ok({
-      skill: this.toSummary(skill, latest),
-      files: filesResult.value.map((file) => ({
-        path: file.path,
-        sizeBytes: file.sizeBytes,
-        isText: file.isText
-      })),
-      versions: versions.map((version) => ({
-        version: version.version,
-        note: version.note,
-        publishedBy: version.publishedBy,
-        createdAt: version.createdAt,
-        fingerprint: version.fingerprint,
-        sizeBytes: version.sizeBytes,
-        fileCount: version.fileCount
-      }))
-    });
+    return ok(toDetail(this.toSummary(skill, latest), filesResult.value, versions));
   }
 
   /** 名前の一覧から、スキルと最新版の指紋をまとめて返す。無い名前は含めない。 */
@@ -247,6 +233,11 @@ export class SkillService {
       name,
       targetDirectoryId
     );
+  }
+
+  /** editor 以上だけが消せる。見えなければ notFound、見るだけなら forbidden。 */
+  deleteForMember(email: string, skillName: string): Promise<Result<void>> {
+    return deleteSkill(this.deps, email, skillName);
   }
 
   /** 版を一括で引き、query で絞り込んで要約に変換する。dirs があればフォルダの道筋と権限を付ける。 */

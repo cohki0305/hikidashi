@@ -7,7 +7,12 @@ import type { SkillService } from "@/server/services/skill-service";
 /** API が使うスキル service の口。実体は bootstrap が組み立てて注入する。すべて呼んだ人のメールで権限を確かめる。 */
 export type SkillServicePort = Pick<
   SkillService,
-  "listForMember" | "showForMember" | "previewForMember" | "installInfoForMember" | "moveDirectory"
+  | "listForMember"
+  | "showForMember"
+  | "previewForMember"
+  | "installInfoForMember"
+  | "moveDirectory"
+  | "deleteForMember"
 >;
 
 export type SkillsEnv = { Variables: { skillService: SkillServicePort } };

@@ -712,6 +712,48 @@ describe("SkillService の権限付きメソッド", () => {
   });
 });
 
+describe("SkillService.deleteForMember", () => {
+  afterEach(() => {
+    while (openDbs.length > 0) openDbs.pop()?.close();
+  });
+
+  test("editor は行・版・ファイル・R2 の zip を消せる", async () => {
+    const { service, fake, testDb } = await setupMember({ [OPEN_DIR]: "editor" });
+    const skillRow = await new SkillRepository(testDb.db).findByName("open-skill");
+    const otherRow = await new SkillRepository(testDb.db).findByName("secret-skill");
+    if (!skillRow.ok || !skillRow.value || !otherRow.ok || !otherRow.value) throw new Error("seed");
+    const targetId = skillRow.value.id;
+    const otherId = otherRow.value.id;
+    const keysOf = (id: string) => [...fake.objects.keys()].filter((k) => k.includes(id));
+    expect(keysOf(targetId).length).toBeGreaterThan(0);
+
+    expect(await service.deleteForMember(ME, "open-skill")).toEqual({ ok: true, value: undefined });
+
+    expectNotFound(await service.show("open-skill"));
+    expect(keysOf(targetId)).toEqual([]);
+    expect(keysOf(otherId).length).toBeGreaterThan(0);
+    const versions = await testDb.db
+      .select()
+      .from(skillVersions)
+      .where(eq(skillVersions.skillId, targetId))
+      .all();
+    expect(versions).toEqual([]);
+  });
+
+  test("viewer は forbidden、見えない・無いスキルは notFound で、何も消さない", async () => {
+    const viewer = await setupMember({ [OPEN_DIR]: "viewer" });
+    const objectsBefore = viewer.fake.objects.size;
+    expect(await viewer.service.deleteForMember(ME, "open-skill")).toMatchObject({
+      ok: false,
+      kind: "forbidden"
+    });
+    expectNotFound(await viewer.service.deleteForMember(ME, "secret-skill"));
+    expectNotFound(await viewer.service.deleteForMember(ME, "missing"));
+    expect(viewer.fake.objects.size).toBe(objectsBefore);
+    expect((await viewer.service.show("open-skill")).ok).toBe(true);
+  });
+});
+
 /** 呼び出し回数を数える権限の評価。 */
 function spyPermissions(roles: Record<string, DirectoryRole>) {
   const base = fakePermissions(roles);

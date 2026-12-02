@@ -46,3 +46,14 @@ export const update = factory.createHandlers(
     return result.ok ? ok(c, result.value) : failure(c, result);
   }
 );
+
+/** スキルを消す。 */
+export const destroy = factory.createHandlers(
+  zValidator("param", skillNameParamsSchema, notFoundOnInvalid),
+  async (c) => {
+    const { skillName } = c.req.valid("param");
+
+    const result = await c.get("skillService").deleteForMember(c.var.email, skillName);
+    return result.ok ? ok(c, { ok: true }) : failure(c, result);
+  }
+);

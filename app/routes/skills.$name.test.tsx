@@ -16,12 +16,19 @@ function Link({ children, to, ...rest }: { children: ReactNode; to: string }) {
   );
 }
 
-mock.module("@tanstack/react-router", () => ({ ...actualRouter, Link }));
+const navigateMock = mock((_opts: unknown) => Promise.resolve());
+
+mock.module("@tanstack/react-router", () => ({
+  ...actualRouter,
+  Link,
+  useNavigate: () => navigateMock
+}));
 
 const { SkillDetailPage } = await import("./skills.$name");
 
 afterEach(() => {
   cleanup();
+  navigateMock.mockClear();
   setDefaultFetch(null);
 });
 
@@ -155,7 +162,7 @@ describe("スキルの詳細", () => {
         return new Response(JSON.stringify({}), {
           headers: { "content-type": "application/json" }
         });
-      if (url.endsWith("/api/skills/minutes-summary")) {
+      if (method === "GET" && url.endsWith("/api/skills/minutes-summary")) {
         const res = await mockFetch(input, init);
         const body = (await res.json()) as { skill: Record<string, unknown> };
         body.skill.directoryRole = role;
@@ -228,5 +235,57 @@ describe("スキルの詳細", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /営業/ }));
     fireEvent.click(screen.getByRole("button", { name: "営業 に移動" }));
     expect((await screen.findByRole("alert")).textContent).toBe("ここには移せません");
+  });
+
+  test("見るだけでは「削除する」を出さない", async () => {
+    renderPage("minutes-summary", folderFetch("viewer", []));
+    await screen.findByRole("heading", { name: "議事録まとめ" });
+    expect(screen.queryByRole("button", { name: "削除する" })).toBeNull();
+  });
+
+  test("公開もできる人は確認してから削除し、フォルダ一覧へ移る", async () => {
+    const calls: { method: string; url: string; body?: string }[] = [];
+    renderPage("minutes-summary", folderFetch("editor", calls));
+    fireEvent.click(await screen.findByRole("button", { name: "削除する" }));
+    expect(screen.getByRole("heading", { name: "このスキルを削除しますか？" })).toBeTruthy();
+    expect(screen.getByText("「議事録まとめ」").tagName).toBe("STRONG");
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      Array.from(dialog.querySelectorAll("button")).find(
+        (b) => b.textContent === "削除する"
+      ) as Element
+    );
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1));
+    const del = calls.find((c) => c.method === "DELETE");
+    expect(del?.url).toContain("/api/skills/minutes-summary");
+    expect(navigateMock.mock.calls[0]?.[0]).toEqual({
+      to: "/",
+      search: { dir: "dir-mock-default" }
+    });
+  });
+
+  test("削除に失敗したら閉じずにサーバーの文言を出し、移動しない", async () => {
+    const base = folderFetch("manager", []);
+    const failing = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "DELETE")
+        return new Response(JSON.stringify({ error: "削除できませんでした" }), {
+          status: 403,
+          headers: { "content-type": "application/json" }
+        });
+      return base(input, init);
+    }) as typeof fetch;
+    renderPage("minutes-summary", failing);
+    fireEvent.click(await screen.findByRole("button", { name: "削除する" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      Array.from(dialog.querySelectorAll("button")).find(
+        (b) => b.textContent === "削除する"
+      ) as Element
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe("削除できませんでした");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(navigateMock).toHaveBeenCalledTimes(0);
   });
 });

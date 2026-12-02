@@ -64,6 +64,8 @@ describe("偽の fetch", () => {
 
     expect((await mockFetch("/api/directories", { method: "POST" })).status).toBe(201);
     expect((await mockFetch(`/api/directories/${id}`, { method: "PATCH" })).status).toBe(200);
+    expect((await mockFetch("/api/skills/minutes-summary", { method: "DELETE" })).status).toBe(204);
+    expect((await mockFetch("/api/skills/nothing", { method: "DELETE" })).status).toBe(404);
     expect((await mockFetch(`/api/directories/${id}`, { method: "DELETE" })).status).toBe(204);
     expect((await mockFetch(`/api/directories/${id}/shares`, { method: "POST" })).status).toBe(201);
     expect((await mockFetch(`/api/directories/${id}/shares/s1`, { method: "PATCH" })).status).toBe(

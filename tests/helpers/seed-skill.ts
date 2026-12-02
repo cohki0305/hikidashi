@@ -57,8 +57,8 @@ export function createFakeR2Bucket(): FakeR2Bucket {
       objects.set(key, toBytes(value));
       return {};
     },
-    delete: async (key: string) => {
-      objects.delete(key);
+    delete: async (key: string | string[]) => {
+      for (const k of Array.isArray(key) ? key : [key]) objects.delete(k);
     }
   } as unknown as R2Bucket;
 

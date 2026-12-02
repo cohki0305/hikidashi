@@ -58,6 +58,12 @@ export const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) =
     return json({ name: parts[2] ?? "" });
   }
 
+  if (parts[1] === "skills" && parts.length === 3 && method === "DELETE") {
+    return mockDetail(parts[2] ?? "")
+      ? new Response(null, { status: 204 })
+      : json({ error: "not_found" }, 404);
+  }
+
   if (parts[1] === "members" && parts.length === 3 && method === "DELETE") {
     return new Response(null, { status: 204 });
   }

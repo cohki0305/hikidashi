@@ -140,6 +140,20 @@ export class SkillRepository {
     }
   }
 
+  /** スキルを消す。版とファイルは DB の連鎖削除で消える。実際に消せたら true。 */
+  async deleteById(id: string): Promise<Result<boolean>> {
+    try {
+      const rows = await this.db
+        .delete(skills)
+        .where(eq(skills.id, id))
+        .returning({ id: skills.id })
+        .all();
+      return ok(rows.length > 0);
+    } catch {
+      return upstream("スキルを消せませんでした");
+    }
+  }
+
   /** スキルの表示と最新版を更新する文。 */
   updateStatement(
     id: string,

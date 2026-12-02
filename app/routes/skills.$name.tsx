@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   displayName,
@@ -7,6 +7,7 @@ import {
   summarizeAccess
 } from "@/app/components/directories/access-labels";
 import { FolderModal } from "@/app/components/directories/folder-modal";
+import { DeleteSkillModal } from "@/app/components/skills/delete-skill-modal";
 import { FilePreview } from "@/app/components/skills/file-preview";
 import { FileTree } from "@/app/components/skills/file-tree";
 import { InstallPanel } from "@/app/components/skills/install-panel";
@@ -65,6 +66,9 @@ export function SkillDetailPage({ name }: { name: string }) {
   const [moving, setMoving] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const navigate = useNavigate();
   const directories = useDirectories();
   const queryClient = useQueryClient();
   const move = useMutation({
@@ -83,6 +87,23 @@ export function SkillDetailPage({ name }: { name: string }) {
         queryClient.invalidateQueries({ queryKey: ["skills"] }),
         queryClient.invalidateQueries({ queryKey: ["directories"] })
       ]);
+    }
+  });
+  const remove = useMutation({
+    mutationFn: (_directoryId: string) =>
+      sendRequest("DELETE", `/api/skills/${encodeURIComponent(name)}`),
+    onSuccess: async (removed, directoryId) => {
+      if (!removed.ok) {
+        setDeleteError(removed.message);
+        return;
+      }
+      setDeleteError(null);
+      setDeleting(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["skills"] }),
+        queryClient.invalidateQueries({ queryKey: ["directories"] })
+      ]);
+      await navigate({ to: "/", search: { dir: directoryId } });
     }
   });
   const previewTarget = directories.data?.ok
@@ -136,6 +157,7 @@ export function SkillDetailPage({ name }: { name: string }) {
 
   const { skill: info, versions } = result.value;
   const canMove = info.directoryRole === "editor" || info.directoryRole === "manager";
+  const canDelete = canMove;
   const folderList = directories.data?.ok ? directories.data.value.directories : [];
 
   const parts = info.directoryPath.split("/");
@@ -213,6 +235,31 @@ export function SkillDetailPage({ name }: { name: string }) {
               </button>
             </>
           )}
+          {canDelete && (
+            <>
+              <span aria-hidden="true" style={verticalLine} />
+              <button
+                type="button"
+                style={{
+                  minHeight: 44,
+                  padding: "0 8px",
+                  border: 0,
+                  background: "transparent",
+                  color: "var(--color-danger)",
+                  fontFamily: "inherit",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  cursor: "pointer"
+                }}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleting(true);
+                }}
+              >
+                削除する
+              </button>
+            </>
+          )}
           <span aria-hidden="true" style={verticalLine} />
           <span>
             {`${displayName(info.author)} ・ ${formatDate(info.updatedAt)} ・ 第${info.latestVersion}版`}
@@ -230,6 +277,15 @@ export function SkillDetailPage({ name }: { name: string }) {
             busy={move.isPending}
             onClose={() => setMoving(false)}
             onSubmit={(id) => move.mutate(id)}
+          />
+        )}
+        {canDelete && deleting && (
+          <DeleteSkillModal
+            title={info.title}
+            error={deleteError}
+            busy={remove.isPending}
+            onClose={() => setDeleting(false)}
+            onConfirm={() => remove.mutate(info.directoryId)}
           />
         )}
       </div>

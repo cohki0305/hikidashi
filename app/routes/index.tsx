@@ -7,6 +7,7 @@ import { DirectoryTree } from "@/app/components/directories/directory-tree";
 import { FolderModal } from "@/app/components/directories/folder-modal";
 import { FolderSheet } from "@/app/components/directories/folder-sheet";
 import { ShareDialog } from "@/app/components/directories/share-dialog";
+import { AddSkillDialog } from "@/app/components/skills/add-skill-dialog";
 import { SkillListHeader, SkillRow } from "@/app/components/skills/skill-row";
 import { SkillSearch } from "@/app/components/skills/skill-search";
 import { AppHeader } from "@/app/components/ui/app-header";
@@ -17,6 +18,20 @@ import { getJson, sendRequest } from "@/app/lib/api";
 import type { DirectoryRole } from "@/shared/schemas/directories";
 import { membersResponseSchema } from "@/shared/schemas/members";
 
+const addButtonStyle = {
+  minHeight: 44,
+  minWidth: 44,
+  padding: "0 16px",
+  borderRadius: 8,
+  border: "1px solid transparent",
+  background: "var(--color-primary)",
+  color: "var(--color-surface)",
+  fontFamily: "inherit",
+  fontSize: 14,
+  fontWeight: 700,
+  cursor: "pointer"
+} as const;
+
 const mutedStyle = { margin: 0, fontSize: 14, color: "var(--color-text-muted)" } as const;
 
 type Modal =
@@ -24,7 +39,8 @@ type Modal =
   | { kind: "rename" }
   | { kind: "delete" }
   | { kind: "share" }
-  | { kind: "sheet" };
+  | { kind: "sheet" }
+  | { kind: "add-skill" };
 
 type Action =
   | { type: "create"; name: string; parentId: string | null }
@@ -189,6 +205,14 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
                 {countLabel}
               </p>
             ) : null}
+            <button
+              type="button"
+              className="index-add-skill"
+              onClick={() => open({ kind: "add-skill" })}
+              style={addButtonStyle}
+            >
+              + スキルを追加
+            </button>
           </div>
 
           {loading ? <p style={mutedStyle}>読み込み中です…</p> : null}
@@ -197,7 +221,16 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
           ) : null}
 
           {!loading && !failed && shown.length === 0 ? (
-            <p style={{ ...mutedStyle, fontSize: 15 }}>見つかるスキルはありません。</p>
+            <div style={{ display: "grid", gap: 12, justifyItems: "start" }}>
+              <p style={{ ...mutedStyle, fontSize: 15 }}>見つかるスキルはありません。</p>
+              <button
+                type="button"
+                onClick={() => open({ kind: "add-skill" })}
+                style={addButtonStyle}
+              >
+                + スキルを追加
+              </button>
+            </div>
           ) : null}
 
           {shown.length > 0 ? (
@@ -218,6 +251,7 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
         </main>
       </div>
 
+      {modal?.kind === "add-skill" ? <AddSkillDialog onClose={closeModal} /> : null}
       {modal?.kind === "sheet" ? (
         <FolderSheet
           directories={dirList}

@@ -102,6 +102,42 @@ describe("スキル一覧", () => {
   });
 });
 
+describe("スキルを追加ボタン", () => {
+  test("通常時はツールバーにボタンがあり、押すと案内ダイアログが開いて閉じられる", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("7 件")).toBeTruthy());
+    const buttons = screen.getAllByRole("button", { name: "+ スキルを追加" });
+    expect(buttons.length).toBe(1);
+    fireEvent.click(buttons[0] as HTMLElement);
+    expect(screen.getByRole("dialog", { name: "スキルは Claude から追加できます" })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "詳しいつなぎ方を見る（Claude とつなぐ）" })
+        .getAttribute("href")
+    ).toBe("/connect");
+    expect((screen.getByLabelText("接続先の URL") as HTMLInputElement).value).toBe(
+      `${location.origin}/mcp`
+    );
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+ スキルを追加" }));
+    fireEvent.click(screen.getByTestId("modal-backdrop"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("0 件のときは空表示にもボタンがあり、押すとダイアログが開く", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("7 件")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("スキルを探す"), { target: { value: "存在しない語" } });
+    const buttons = screen.getAllByRole("button", { name: "+ スキルを追加" });
+    expect(buttons.length).toBe(2);
+    fireEvent.click(buttons[1] as HTMLElement);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 function dir(over: Partial<DirectoryItem> & { id: string; name: string }): DirectoryItem {
   return {
     description: "",

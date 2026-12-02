@@ -292,6 +292,10 @@ button:focus-visible {
   flex-wrap: wrap;
 }
 
+.index-add-skill {
+  margin-left: auto;
+}
+
 .index-toolbar__count {
   white-space: nowrap;
   flex-shrink: 0;

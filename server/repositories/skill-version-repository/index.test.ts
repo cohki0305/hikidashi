@@ -114,4 +114,16 @@ describe("SkillVersionRepository", () => {
     expect(result.value).toHaveLength(120);
     expect(new Set(result.value.map((version) => version.skillId)).size).toBe(120);
   });
+
+  test("listR2KeysBySkillId は全ての版の r2Key を返す", async () => {
+    const { db, repository } = setup();
+    await insertSkill(db, "s1", "one");
+    await insertSkill(db, "s2", "two");
+    await insertVersion(db, "s1", 1);
+    await insertVersion(db, "s1", 2);
+    await insertVersion(db, "s2", 1);
+
+    const keys = await repository.listR2KeysBySkillId("s1");
+    expect(keys.ok && [...keys.value].sort()).toEqual(["versions/s1/1.zip", "versions/s1/2.zip"]);
+  });
 });

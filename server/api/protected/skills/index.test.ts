@@ -44,7 +44,8 @@ type ServiceCall =
   | { method: "show"; email: string; name: string }
   | { method: "preview"; email: string; name: string; version: number; path: string }
   | { method: "installInfo"; email: string; name: string; version: number }
-  | { method: "move"; email: string; name: string; directoryId: string };
+  | { method: "move"; email: string; name: string; directoryId: string }
+  | { method: "delete"; email: string; name: string };
 
 function fakeService(options: { missingConfig?: boolean; invalidInput?: boolean } = {}) {
   const calls: ServiceCall[] = [];
@@ -66,6 +67,11 @@ function fakeService(options: { missingConfig?: boolean; invalidInput?: boolean 
     moveDirectory: async (email, name, directoryId) => {
       calls.push({ method: "move", email, name, directoryId });
       return name === summary.name ? ok({ ...summary, directoryId }) : notFound("見つかりません");
+    },
+    deleteForMember: async (email, name) => {
+      calls.push({ method: "delete", email, name });
+      if (name === "viewer-skill") return forbidden("権限がありません");
+      return name === summary.name ? ok(undefined) : notFound("スキルが見つかりません");
     },
     installInfoForMember: async (email, name, version = summary.latestVersion) => {
       calls.push({ method: "installInfo", email, name, version });
@@ -289,5 +295,24 @@ describe("認証なし", () => {
       const response = await app.request(path);
       expect(response.status).toBe(401);
     }
+  });
+});
+
+describe("DELETE /api/skills/:skillName", () => {
+  const del = (service: SkillServicePort, path: string) =>
+    buildApp(service).request(path, { method: "DELETE", headers: AUTH_HEADER });
+
+  test("service に渡して 200 を返す", async () => {
+    const { service, calls } = fakeService();
+    const response = await del(service, "/api/skills/team-skill");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(calls).toEqual([{ method: "delete", email: ME, name: "team-skill" }]);
+  });
+
+  test("権限が無ければ 403、無いスキルは 404", async () => {
+    const { service } = fakeService();
+    expect((await del(service, "/api/skills/viewer-skill")).status).toBe(403);
+    expect((await del(service, "/api/skills/missing")).status).toBe(404);
   });
 });

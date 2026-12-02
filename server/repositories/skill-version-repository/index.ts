@@ -32,6 +32,20 @@ export class SkillVersionRepository {
     }
   }
 
+  /** スキルの全ての版の R2 キーを返す。 */
+  async listR2KeysBySkillId(skillId: string): Promise<Result<string[]>> {
+    try {
+      const rows = await this.db
+        .select({ r2Key: skillVersions.r2Key })
+        .from(skillVersions)
+        .where(eq(skillVersions.skillId, skillId))
+        .all();
+      return ok(rows.map((row) => row.r2Key));
+    } catch {
+      return upstream("スキルの版を読めませんでした");
+    }
+  }
+
   /** スキルと版番号で 1 件引く。無ければ null。 */
   async findBySkillIdAndVersion(
     skillId: string,
