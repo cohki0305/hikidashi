@@ -131,10 +131,27 @@ describe("スキルの詳細", () => {
     expect(screen.getByText("このスキルは大きいため Claude Code でだけ使えます")).toBeTruthy();
   });
 
+  test("取得中は詳細の骨組みを出し、読み込み中の文字は出さない", async () => {
+    renderPage("minutes-summary", (() => new Promise(() => {})) as unknown as typeof fetch);
+    expect(screen.getByRole("link", { name: "← スキル一覧" })).toBeTruthy();
+    expect(document.querySelector(".skeleton-region .file-browser")).not.toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.queryByText("読み込み中です…")).toBeNull();
+  });
+
+  test("取得後は骨組みが消え、実データの外側に content-reveal がある", async () => {
+    renderPage("minutes-summary");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "議事録まとめ" })).toBeTruthy());
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    const reveal = screen.getByRole("heading", { name: "議事録まとめ" }).closest(".content-reveal");
+    expect(reveal).not.toBeNull();
+  });
+
   test("無いスキルは見つからない表示と一覧への戻り口", async () => {
     renderPage("nothing");
     await waitFor(() => expect(screen.getByText("このスキルは見つかりません")).toBeTruthy());
     expect(screen.getByRole("link", { name: "← スキル一覧" }).getAttribute("href")).toBe("/");
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   test("応答の形が違うときは読み込めない案内を出す", async () => {

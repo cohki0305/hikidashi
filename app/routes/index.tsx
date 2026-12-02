@@ -4,13 +4,16 @@ import { useState } from "react";
 import { summarizeAccess } from "@/app/components/directories/access-labels";
 import { DirectoryBreadcrumb } from "@/app/components/directories/directory-breadcrumb";
 import { DirectoryTree } from "@/app/components/directories/directory-tree";
+import { DirectoryTreeSkeleton } from "@/app/components/directories/directory-tree-skeleton";
 import { FolderModal } from "@/app/components/directories/folder-modal";
 import { FolderSheet } from "@/app/components/directories/folder-sheet";
 import { ShareDialog } from "@/app/components/directories/share-dialog";
 import { AddSkillDialog } from "@/app/components/skills/add-skill-dialog";
+import { SkillListSkeleton } from "@/app/components/skills/skill-list-skeleton";
 import { SkillListHeader, SkillRow } from "@/app/components/skills/skill-row";
 import { SkillSearch } from "@/app/components/skills/skill-search";
 import { AppHeader } from "@/app/components/ui/app-header";
+import { Skeleton } from "@/app/components/ui/skeleton";
 import { useDirectories, useDirectoryShares } from "@/app/hooks/use-directories";
 import { useMe } from "@/app/hooks/use-me";
 import { useSkills } from "@/app/hooks/use-skills";
@@ -169,13 +172,19 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
       <AppHeader current="skills" email={email} />
       <div className="index-layout">
         <aside className="index-sidebar">
-          <DirectoryTree
-            directories={dirList}
-            selectedId={selectedId}
-            isAdmin={isAdmin}
-            onSelect={select}
-            onCreateRoot={() => open({ kind: "create", parentId: null })}
-          />
+          {directories.isPending ? (
+            <DirectoryTreeSkeleton />
+          ) : (
+            <div className="content-reveal">
+              <DirectoryTree
+                directories={dirList}
+                selectedId={selectedId}
+                isAdmin={isAdmin}
+                onSelect={select}
+                onCreateRoot={() => open({ kind: "create", parentId: null })}
+              />
+            </div>
+          )}
         </aside>
         <main
           style={{
@@ -200,6 +209,9 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
           />
           <div className="index-toolbar">
             <SkillSearch value={query} onChange={setQuery} />
+            {!failed && loading ? (
+              <Skeleton shape="pill" width={54} height={16} className="index-toolbar__count" />
+            ) : null}
             {!loading && !failed ? (
               <p className="index-toolbar__count" style={mutedStyle}>
                 {countLabel}
@@ -215,7 +227,7 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
             </button>
           </div>
 
-          {loading ? <p style={mutedStyle}>読み込み中です…</p> : null}
+          {loading ? <SkillListSkeleton /> : null}
           {failed ? (
             <p style={mutedStyle}>読み込めませんでした。時間をおいて開き直してください</p>
           ) : null}
@@ -234,11 +246,13 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
           ) : null}
 
           {shown.length > 0 ? (
-            <div className="skill-list">
-              <SkillListHeader />
-              {shown.map((skill) => (
-                <SkillRow key={skill.name} skill={skill} />
-              ))}
+            <div className="content-reveal">
+              <div className="skill-list">
+                <SkillListHeader />
+                {shown.map((skill) => (
+                  <SkillRow key={skill.name} skill={skill} />
+                ))}
+              </div>
             </div>
           ) : null}
           {hasOtherFolders ? (

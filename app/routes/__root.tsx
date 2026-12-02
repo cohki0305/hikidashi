@@ -1,4 +1,5 @@
 import { createRootRoute, HeadContent, Outlet, useLocation } from "@tanstack/react-router";
+import { BootSkeleton } from "@/app/components/ui/boot-skeleton";
 import { useMe } from "@/app/hooks/use-me";
 
 type NoticeProps = {
@@ -64,7 +65,7 @@ export function RootComponent() {
       {onJoin ? (
         <Outlet />
       ) : me.data === undefined ? (
-        <Notice title="読み込んでいます" message="少しお待ちください。" />
+        <BootSkeleton pathname={location.pathname} />
       ) : me.data.ok === false ? (
         <Notice title="読み込めませんでした" message="時間をおいて画面を開き直してください。" />
       ) : isMember ? (

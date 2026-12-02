@@ -63,8 +63,26 @@ describe("ルートの枠", () => {
   test("/api/me の読み込み中は子の画面を出さない", () => {
     globalThis.fetch = (async () => new Promise<Response>(() => {})) as unknown as typeof fetch;
     renderRoot();
-    expect(screen.getByText("読み込んでいます")).toBeTruthy();
+    expect(screen.queryByText("読み込んでいます")).toBeNull();
+    expect(screen.queryByText("少しお待ちください。")).toBeNull();
+    expect(screen.getByText("hikidashi")).toBeTruthy();
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
     expect(screen.queryByText("画面の中身")).toBeNull();
+  });
+
+  test("場所ごとに本文の骨組みを出す", () => {
+    globalThis.fetch = (async () => new Promise<Response>(() => {})) as unknown as typeof fetch;
+    window.history.replaceState(null, "", "/");
+    renderRoot();
+    expect(document.querySelector(".skill-row")).not.toBeNull();
+    cleanup();
+    window.history.replaceState(null, "", "/skills/x");
+    renderRoot();
+    expect(screen.getByText("これまでの版")).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, "", "/members");
+    renderRoot();
+    expect(screen.getByText("チームの人")).toBeTruthy();
   });
 
   test("/api/me の読み込みに失敗したら子の画面を出さない", async () => {

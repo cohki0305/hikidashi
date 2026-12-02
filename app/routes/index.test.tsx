@@ -102,6 +102,58 @@ describe("スキル一覧", () => {
   });
 });
 
+describe("読み込み中の骨組み", () => {
+  test("取得中は件数の位置にピル骨組み、一覧とサイドバーに骨組みが出て、文字の「読み込み中です…」は出ない", async () => {
+    renderPage();
+    expect(screen.queryByText("読み込み中です…")).toBeNull();
+    expect(document.querySelectorAll(".skill-list .skill-row:not(.skill-row--head)").length).toBe(
+      6
+    );
+    expect(document.querySelectorAll('[aria-busy="true"]').length).toBe(2);
+    expect(document.querySelector(".index-sidebar [aria-busy='true']")).toBeTruthy();
+    expect(document.querySelector(".index-toolbar .skeleton--pill")).toBeTruthy();
+    expect(screen.getByLabelText("スキルを探す")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "+ スキルを追加" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("7 件")).toBeTruthy());
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(document.querySelector(".content-reveal .skill-list")).toBeTruthy();
+  });
+
+  test("取得に失敗したら骨組みは消えて従来の文言になる", async () => {
+    const broken = (async () =>
+      new Response(JSON.stringify({ skills: "x" }), {
+        headers: { "content-type": "application/json" }
+      })) as unknown as typeof fetch;
+    renderPage(broken);
+    await waitFor(() =>
+      expect(screen.getByText("読み込めませんでした。時間をおいて開き直してください")).toBeTruthy()
+    );
+    expect(document.querySelector('.skill-list [aria-busy="true"]')).toBeNull();
+    expect(document.querySelector(".index-toolbar .skeleton")).toBeNull();
+  });
+
+  test("0 件のときは骨組みが無く空表示になる", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("7 件")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("スキルを探す"), { target: { value: "存在しない語" } });
+    expect(screen.getByText("見つかるスキルはありません。")).toBeTruthy();
+    expect(document.querySelector(".skeleton")).toBeNull();
+  });
+
+  test("API が skills: [] を返したときは骨組みが残らず空表示になる", async () => {
+    const emptyFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith("/api/skills")) {
+        return json({ skills: [] });
+      }
+      return mockFetch(input as string, init);
+    }) as unknown as typeof fetch;
+    renderPage(emptyFetch);
+    await waitFor(() => expect(screen.getByText("見つかるスキルはありません。")).toBeTruthy());
+    expect(document.querySelector(".skeleton")).toBeNull();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+});
+
 describe("スキルを追加ボタン", () => {
   test("通常時はツールバーにボタンがあり、押すと案内ダイアログが開いて閉じられる", async () => {
     renderPage();
@@ -263,7 +315,7 @@ describe("フォルダツリーと共有", () => {
     fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
     fireEvent.click(await screen.findByRole("button", { name: "共有" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.getByText("共有設定を読み込んでいます…")).toBeTruthy();
+    expect(screen.getByText("共有設定を読み込んでいます")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

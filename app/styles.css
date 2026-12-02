@@ -419,6 +419,10 @@ button:focus-visible {
   overflow: auto;
 }
 
+.file-preview__body--loading {
+  min-height: 320px;
+}
+
 @media (max-width: 720px) {
   .app-header__nav,
   .app-header__email {
@@ -543,5 +547,156 @@ button:focus-visible {
 
   .file-preview__body {
     overflow: visible;
+  }
+}
+
+/* ---- スケルトン（読み込み中の骨組み） ---- */
+.skeleton {
+  display: block;
+  flex-shrink: 0;
+  max-width: 100%;
+  border-radius: 6px;
+  background: var(--skeleton-base);
+  animation: skeleton-pulse 1.75s ease-in-out infinite;
+  animation-delay: calc(var(--row, 0) * 75ms);
+}
+
+.skeleton--soft {
+  background: var(--skeleton-soft);
+}
+
+.skeleton--btn {
+  border-radius: 8px;
+}
+
+.skeleton--card {
+  border-radius: 10px;
+}
+
+.skeleton--pill {
+  border-radius: 999px;
+}
+
+/* 150ms 未満で終わる読み込みでは見せない（JS のタイマーは使わない） */
+.skeleton-region {
+  animation: skeleton-region-in 0s linear 150ms both;
+}
+
+.skeleton-fade-0 {
+  opacity: 1;
+}
+
+.skeleton-fade-1 {
+  opacity: 0.96;
+}
+
+.skeleton-fade-2 {
+  opacity: 0.9;
+}
+
+.skeleton-fade-3 {
+  opacity: 0.82;
+}
+
+.skeleton-fade-4 {
+  opacity: 0.72;
+}
+
+.skeleton-fade-5 {
+  opacity: 0.6;
+}
+
+.progress-line {
+  position: relative;
+  width: 100%;
+  height: 2px;
+  overflow: hidden;
+  background: var(--progress-track);
+}
+
+.progress-line--floating {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+}
+
+.progress-line__bar {
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--progress-bar-light) 30%,
+    var(--progress-bar) 65%,
+    transparent 100%
+  );
+  animation: progress-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.content-reveal {
+  animation: content-reveal-in 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes skeleton-region-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes progress-slide {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+
+  50% {
+    transform: translateX(40%) scaleX(0.65);
+  }
+
+  100% {
+    transform: translateX(180%) scaleX(0.35);
+  }
+}
+
+@keyframes content-reveal-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .progress-line__bar,
+  .content-reveal {
+    animation: none;
+  }
+
+  .progress-line__bar {
+    transform: none;
+    width: 100%;
+    opacity: 0.5;
   }
 }

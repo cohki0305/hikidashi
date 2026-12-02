@@ -118,6 +118,11 @@ function setup(options: SetupOptions = {}) {
   return calls;
 }
 
+function renderSetup(options: SetupOptions = {}) {
+  setup(options);
+  return { container: document.body };
+}
+
 async function openMenu(who: string) {
   const trigger = await screen.findByRole("button", { name: `${who} の操作` });
   fireEvent.click(trigger);
@@ -153,11 +158,52 @@ describe("メンバーの画面", () => {
     expect(screen.queryByText(/ほかに使えるリンク/)).toBeNull();
   });
 
-  test("メンバーの読み込み中は、読み込み中と出す", async () => {
-    setup({ members: () => new Promise<Response>(() => {}) });
+  test("メンバーの読み込み中は、人数の位置と行に骨組みが出る", async () => {
+    const { container } = renderSetup({ members: () => new Promise<Response>(() => {}) });
     await waitFor(() => expect(screen.getByRole("button", { name: "止める" })).toBeTruthy());
-    expect(screen.getByText("読み込んでいます…")).toBeTruthy();
+    expect(screen.queryByText("読み込んでいます…")).toBeNull();
     expect(screen.queryByText("hanako@example.test")).toBeNull();
+    const pill = container.querySelector<HTMLElement>("h1 + .skeleton--pill");
+    expect(pill?.style.width).toBe("136px");
+    expect(pill?.style.height).toBe("16px");
+    expect(screen.getByRole("heading", { name: "チームの人" })).toBeTruthy();
+    expect(screen.getByText("管理者は招待と、人を外すことができます")).toBeTruthy();
+    expect(container.querySelectorAll(".member-skeleton-row").length).toBe(4);
+    expect(container.querySelector('[aria-busy="true"] .member-skeleton-row')).toBeTruthy();
+  });
+
+  test("管理者で招待の読み込み中は、招待の 1 行骨組みが出る", async () => {
+    const { container } = renderSetup({ invites: () => new Promise<Response>(() => {}) });
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    expect(screen.queryByText("読み込んでいます…")).toBeNull();
+    expect(container.querySelectorAll('[aria-busy="true"]').length).toBe(1);
+    expect(container.querySelector(".skeleton--btn")).toBeTruthy();
+  });
+
+  test("メンバーの取得に失敗したら骨組みは消えて従来の文言が出る", async () => {
+    const { container } = renderSetup({ members: async () => json({ error: "x" }, 500) });
+    await waitFor(() => expect(screen.getByText("読み込めませんでした。")).toBeTruthy());
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector(".member-skeleton-row")).toBeNull();
+  });
+
+  test("取得後は人数と行が出て骨組みは無い", async () => {
+    const { container } = renderSetup();
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    expect(screen.getByText("3人 ・ うち管理者 2人")).toBeTruthy();
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(container.querySelector(".skeleton")).toBeNull();
+  });
+
+  test("content-reveal はメンバー行ごとではなく一覧全体を 1 つで包む", async () => {
+    const { container } = renderSetup();
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    const reveals = container.querySelectorAll(".content-reveal");
+    expect(reveals.length).toBe(1);
+    const reveal = reveals[0] as HTMLElement;
+    expect(within(reveal).getByText("owner@example.test")).toBeTruthy();
+    expect(within(reveal).getByText("me@example.test")).toBeTruthy();
+    expect(within(reveal).getByText("hanako@example.test")).toBeTruthy();
   });
 
   test("管理者には招待リンクの取得が呼ばれる", async () => {

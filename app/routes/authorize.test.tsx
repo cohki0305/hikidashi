@@ -50,6 +50,23 @@ afterEach(() => {
 });
 
 describe("許可の画面", () => {
+  test("取得中は文字ではなく骨組みを出し、終わると消える", async () => {
+    stubApi();
+    renderPage();
+    expect(document.querySelectorAll('[aria-busy="true"]').length).toBe(1);
+    expect(screen.getAllByText("読み込み中です").length).toBe(1);
+    expect(screen.queryByText("読み込み中です…")).toBeNull();
+    await screen.findByRole("heading", { name: "Claude を hikidashi につなぎます" });
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
+  test("取得に失敗したら骨組みは出ず、従来の文言を出す", async () => {
+    stubApi({ status: 404 });
+    renderPage();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+
   test("つなぐ相手と説明とボタンを出す", async () => {
     stubApi();
     renderPage();

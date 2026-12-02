@@ -2,9 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { displayName } from "@/app/components/directories/access-labels";
+import { InviteRowSkeleton, MemberRowsSkeleton } from "@/app/components/members/members-skeleton";
 import { Avatar } from "@/app/components/ui/avatar";
 import { MenuButton } from "@/app/components/ui/menu-button";
 import { PageShell } from "@/app/components/ui/page-shell";
+import { Skeleton } from "@/app/components/ui/skeleton";
 import { useMe } from "@/app/hooks/use-me";
 import { getJson, sendRequest } from "@/app/lib/api";
 import { formatDate } from "@/app/lib/utils";
@@ -183,6 +185,9 @@ export function MembersPage() {
       >
         <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
           <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>メンバー</h1>
+          {members.isLoading ? (
+            <Skeleton variant="soft" shape="pill" width={136} height={16} />
+          ) : null}
           {members.data?.ok ? (
             <span style={mutedStyle}>
               {isAdmin
@@ -267,7 +272,7 @@ export function MembersPage() {
                 </button>
               </div>
             )}
-            {invites.isLoading ? <p style={mutedStyle}>読み込んでいます…</p> : null}
+            {invites.isLoading ? <InviteRowSkeleton /> : null}
             {invites.data?.ok === false ? <p style={mutedStyle}>読み込めませんでした。</p> : null}
             {otherInvites.length > 0 ? (
               <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: 12 }}>
@@ -340,88 +345,95 @@ export function MembersPage() {
               管理者は招待と、人を外すことができます
             </span>
           </div>
-          {members.isLoading ? <p style={mutedStyle}>読み込んでいます…</p> : null}
+          {members.isLoading ? <MemberRowsSkeleton /> : null}
           {members.data?.ok === false ? <p style={mutedStyle}>読み込めませんでした。</p> : null}
-          {memberList.map((member) => {
-            const lastAdmin = member.role === "admin" && adminCount <= 1;
-            const hasMenu = isAdmin && !member.isOwner && !lastAdmin;
-            const name = displayName(member.email);
-            return (
-              <div
-                key={member.email}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: "8px 0",
-                  borderTop: "1px solid var(--color-border)"
-                }}
-              >
-                <Avatar email={member.email} size={36} />
-                <div style={{ minWidth: 0, flex: 1 }}>
+          {memberList.length > 0 ? (
+            <div
+              className="content-reveal"
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              {memberList.map((member) => {
+                const lastAdmin = member.role === "admin" && adminCount <= 1;
+                const hasMenu = isAdmin && !member.isOwner && !lastAdmin;
+                const name = displayName(member.email);
+                return (
                   <div
+                    key={member.email}
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      fontWeight: 600
+                      gap: 12,
+                      padding: "8px 0",
+                      borderTop: "1px solid var(--color-border)"
                     }}
                   >
-                    <span>
-                      {name}
-                      {member.isMe ? "（あなた）" : ""}
-                    </span>
-                    {member.role === "admin" ? (
-                      <span
+                    <Avatar email={member.email} size={36} />
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
                         style={{
-                          fontSize: 12,
-                          fontWeight: 600,
-                          padding: "2px 8px",
-                          borderRadius: 999,
-                          whiteSpace: "nowrap",
-                          background: "var(--color-primary-soft)",
-                          color: "var(--color-primary)"
+                          display: "flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 8,
+                          fontWeight: 600
                         }}
                       >
-                        {ROLE_LABEL.admin}
-                      </span>
+                        <span>
+                          {name}
+                          {member.isMe ? "（あなた）" : ""}
+                        </span>
+                        {member.role === "admin" ? (
+                          <span
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 600,
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              whiteSpace: "nowrap",
+                              background: "var(--color-primary-soft)",
+                              color: "var(--color-primary)"
+                            }}
+                          >
+                            {ROLE_LABEL.admin}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div style={{ ...mutedStyle, overflowWrap: "anywhere" }}>{member.email}</div>
+                    </div>
+                    {hasMenu ? (
+                      <MenuButton
+                        ariaLabel={`${name} の操作`}
+                        items={[
+                          {
+                            label: member.role === "admin" ? "メンバーにする" : "管理者にする",
+                            onSelect: () =>
+                              changeRole.mutate({
+                                target: member.email,
+                                role: member.role === "admin" ? "member" : "admin"
+                              })
+                          },
+                          ...(member.isMe
+                            ? []
+                            : [
+                                "separator" as const,
+                                {
+                                  label: "チームから外す",
+                                  danger: true,
+                                  onSelect: () => setConfirming(member.email)
+                                }
+                              ])
+                        ]}
+                      >
+                        <span aria-hidden="true">…</span>
+                      </MenuButton>
+                    ) : isAdmin ? (
+                      <span aria-hidden="true" style={{ width: 44, flexShrink: 0 }} />
                     ) : null}
                   </div>
-                  <div style={{ ...mutedStyle, overflowWrap: "anywhere" }}>{member.email}</div>
-                </div>
-                {hasMenu ? (
-                  <MenuButton
-                    ariaLabel={`${name} の操作`}
-                    items={[
-                      {
-                        label: member.role === "admin" ? "メンバーにする" : "管理者にする",
-                        onSelect: () =>
-                          changeRole.mutate({
-                            target: member.email,
-                            role: member.role === "admin" ? "member" : "admin"
-                          })
-                      },
-                      ...(member.isMe
-                        ? []
-                        : [
-                            "separator" as const,
-                            {
-                              label: "チームから外す",
-                              danger: true,
-                              onSelect: () => setConfirming(member.email)
-                            }
-                          ])
-                    ]}
-                  >
-                    <span aria-hidden="true">…</span>
-                  </MenuButton>
-                ) : isAdmin ? (
-                  <span aria-hidden="true" style={{ width: 44, flexShrink: 0 }} />
-                ) : null}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          ) : null}
           {isAdmin && confirmingMember ? (
             <div
               role="alertdialog"

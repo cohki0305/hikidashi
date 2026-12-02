@@ -264,7 +264,11 @@ describe("ShareDialog", () => {
       />
     );
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.getByText("「提案」を共有")).toBeTruthy();
+    expect(document.querySelectorAll('[aria-busy="true"]').length).toBe(1);
+    expect(screen.getAllByText("共有設定を読み込んでいます").length).toBe(1);
+    expect(document.querySelectorAll(".share-skeleton-row").length).toBe(3);
+    expect(screen.queryByText("共有設定を読み込んでいます…")).toBeNull();
     expect(screen.queryByLabelText("メールアドレス")).toBeNull();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -288,6 +292,7 @@ describe("ShareDialog", () => {
       />
     );
     expect(screen.getByRole("alert").textContent).toContain("共有設定を読み込めませんでした");
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
     expect(onClose).toHaveBeenCalled();
   });

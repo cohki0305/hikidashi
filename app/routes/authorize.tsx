@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Skeleton, SkeletonRegion } from "@/app/components/ui/skeleton";
 import {
   type OAuthRequestResponse,
   oauthRedirectResponseSchema,
@@ -212,9 +213,17 @@ export function AuthorizePage({
           </>
         ) : null}
         {!view && !message ? (
-          <p style={{ margin: 0, fontSize: 14, color: "var(--color-text-muted)" }}>
-            読み込み中です…
-          </p>
+          <SkeletonRegion style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            <Skeleton width={180} height={22} />
+            <div style={{ display: "grid", gap: 8 }}>
+              <Skeleton width="100%" height={15} variant="soft" />
+              <Skeleton width="70%" height={15} variant="soft" />
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <Skeleton height={44} shape="btn" style={{ flex: 1 }} />
+              <Skeleton width={88} height={44} variant="soft" shape="btn" />
+            </div>
+          </SkeletonRegion>
         ) : null}
         {message ? (
           <p

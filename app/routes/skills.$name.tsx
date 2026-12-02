@@ -10,6 +10,7 @@ import { FolderModal } from "@/app/components/directories/folder-modal";
 import { DeleteSkillModal } from "@/app/components/skills/delete-skill-modal";
 import { FileBrowser } from "@/app/components/skills/file-browser";
 import { InstallPanel } from "@/app/components/skills/install-panel";
+import { SkillDetailSkeleton } from "@/app/components/skills/skill-detail-skeleton";
 import { VersionHistory } from "@/app/components/skills/version-history";
 import { PageShell } from "@/app/components/ui/page-shell";
 import { useDirectories, useDirectoryShares } from "@/app/hooks/use-directories";
@@ -129,9 +130,9 @@ export function SkillDetailPage({ name }: { name: string }) {
 
   if (!result) {
     return (
-      <PageShell current="skills" email={email}>
+      <PageShell current="skills" email={email} maxWidth={1240}>
         {backLink}
-        <p style={mutedStyle}>読み込み中です…</p>
+        <SkillDetailSkeleton />
       </PageShell>
     );
   }
@@ -168,130 +169,132 @@ export function SkillDetailPage({ name }: { name: string }) {
         label={`← ${folderName} にもどる`}
         href={`/?dir=${encodeURIComponent(info.directoryId)}`}
       />
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <h1 style={{ margin: 0, fontSize: 30, fontWeight: 700 }}>{info.title}</h1>
-        <p style={{ margin: 0, color: "var(--color-text-sub)", lineHeight: 1.7 }}>
-          {info.description}
-        </p>
-        <div
-          className="skill-meta"
-          style={{
-            fontSize: 14,
-            color: "var(--color-text-muted)"
-          }}
-        >
-          <nav
-            aria-label="所属フォルダ"
-            style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}
+      <div className="content-reveal" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <h1 style={{ margin: 0, fontSize: 30, fontWeight: 700 }}>{info.title}</h1>
+          <p style={{ margin: 0, color: "var(--color-text-sub)", lineHeight: 1.7 }}>
+            {info.description}
+          </p>
+          <div
+            className="skill-meta"
+            style={{
+              fontSize: 14,
+              color: "var(--color-text-muted)"
+            }}
           >
-            <span>場所</span>
-            <FolderIcon />
-            {segments.map((seg, i) => (
-              <span key={seg.path} style={{ display: "inline-flex", gap: 6 }}>
-                {i > 0 ? <span aria-hidden="true">›</span> : null}
-                {seg.id ? (
-                  <a href={`/?dir=${encodeURIComponent(seg.id)}`} style={linkStyle}>
-                    {seg.name}
-                  </a>
-                ) : (
-                  <span>{seg.name}</span>
-                )}
+            <nav
+              aria-label="所属フォルダ"
+              style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}
+            >
+              <span>場所</span>
+              <FolderIcon />
+              {segments.map((seg, i) => (
+                <span key={seg.path} style={{ display: "inline-flex", gap: 6 }}>
+                  {i > 0 ? <span aria-hidden="true">›</span> : null}
+                  {seg.id ? (
+                    <a href={`/?dir=${encodeURIComponent(seg.id)}`} style={linkStyle}>
+                      {seg.name}
+                    </a>
+                  ) : (
+                    <span>{seg.name}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
+            {canMove && (
+              <span className="skill-meta__item">
+                <button
+                  type="button"
+                  style={{
+                    minHeight: 44,
+                    padding: "0 8px",
+                    border: 0,
+                    background: "transparent",
+                    color: "var(--color-primary)",
+                    fontFamily: "inherit",
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                  onClick={() => {
+                    setMoveError(null);
+                    setPreviewId(null);
+                    setMoving(true);
+                  }}
+                >
+                  移動する
+                </button>
               </span>
-            ))}
-          </nav>
-          {canMove && (
+            )}
+            {canDelete && (
+              <span className="skill-meta__item">
+                <button
+                  type="button"
+                  style={{
+                    minHeight: 44,
+                    padding: "0 8px",
+                    border: 0,
+                    background: "transparent",
+                    color: "var(--color-danger)",
+                    fontFamily: "inherit",
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleting(true);
+                  }}
+                >
+                  削除する
+                </button>
+              </span>
+            )}
             <span className="skill-meta__item">
-              <button
-                type="button"
-                style={{
-                  minHeight: 44,
-                  padding: "0 8px",
-                  border: 0,
-                  background: "transparent",
-                  color: "var(--color-primary)",
-                  fontFamily: "inherit",
-                  fontSize: 14,
-                  fontWeight: 600,
-                  cursor: "pointer"
-                }}
-                onClick={() => {
-                  setMoveError(null);
-                  setPreviewId(null);
-                  setMoving(true);
-                }}
-              >
-                移動する
-              </button>
+              {`${displayName(info.author)} ・ ${formatDate(info.updatedAt)} ・ 第${info.latestVersion}版`}
             </span>
+          </div>
+          {canMove && moving && (
+            <FolderModal
+              kind="move"
+              skillTitle={info.title}
+              directories={folderList}
+              currentId={info.directoryId}
+              previewSummary={previewSummary}
+              onPreview={setPreviewId}
+              error={moveError}
+              busy={move.isPending}
+              onClose={() => setMoving(false)}
+              onSubmit={(id) => move.mutate(id)}
+            />
           )}
-          {canDelete && (
-            <span className="skill-meta__item">
-              <button
-                type="button"
-                style={{
-                  minHeight: 44,
-                  padding: "0 8px",
-                  border: 0,
-                  background: "transparent",
-                  color: "var(--color-danger)",
-                  fontFamily: "inherit",
-                  fontSize: 14,
-                  fontWeight: 600,
-                  cursor: "pointer"
-                }}
-                onClick={() => {
-                  setDeleteError(null);
-                  setDeleting(true);
-                }}
-              >
-                削除する
-              </button>
-            </span>
+          {canDelete && deleting && (
+            <DeleteSkillModal
+              title={info.title}
+              error={deleteError}
+              busy={remove.isPending}
+              onClose={() => setDeleting(false)}
+              onConfirm={() => remove.mutate(info.directoryId)}
+            />
           )}
-          <span className="skill-meta__item">
-            {`${displayName(info.author)} ・ ${formatDate(info.updatedAt)} ・ 第${info.latestVersion}版`}
-          </span>
         </div>
-        {canMove && moving && (
-          <FolderModal
-            kind="move"
-            skillTitle={info.title}
-            directories={folderList}
-            currentId={info.directoryId}
-            previewSummary={previewSummary}
-            onPreview={setPreviewId}
-            error={moveError}
-            busy={move.isPending}
-            onClose={() => setMoving(false)}
-            onSubmit={(id) => move.mutate(id)}
-          />
-        )}
-        {canDelete && deleting && (
-          <DeleteSkillModal
-            title={info.title}
-            error={deleteError}
-            busy={remove.isPending}
-            onClose={() => setDeleting(false)}
-            onConfirm={() => remove.mutate(info.directoryId)}
-          />
-        )}
-      </div>
 
-      <InstallPanel
-        name={info.name}
-        title={info.title}
-        version={info.latestVersion}
-        claudeCodeOnly={info.claudeCodeOnly}
-      />
-      <FileBrowser
-        files={files}
-        selectedPath={selectedPath}
-        onSelect={setPicked}
-        selected={selected}
-        content={fileContent.data}
-        isPending={fileContent.isPending}
-      />
-      <VersionHistory versions={versions} />
+        <InstallPanel
+          name={info.name}
+          title={info.title}
+          version={info.latestVersion}
+          claudeCodeOnly={info.claudeCodeOnly}
+        />
+        <FileBrowser
+          files={files}
+          selectedPath={selectedPath}
+          onSelect={setPicked}
+          selected={selected}
+          content={fileContent.data}
+          isPending={fileContent.isPending}
+        />
+        <VersionHistory versions={versions} />
+      </div>
     </PageShell>
   );
 }

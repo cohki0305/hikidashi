@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { ProgressLine } from "@/app/components/ui/skeleton";
 import type { Result } from "@/server/lib/result";
 import type { SkillFile } from "@/shared/schemas/skills";
 import { formatSize } from "./file-tree";
+import { PreviewBodySkeleton } from "./skill-detail-skeleton";
 
 type FilePreviewProps = {
   file: SkillFile | null;
@@ -86,7 +88,14 @@ export function FilePreview({ file, content, isPending }: FilePreviewProps) {
           </button>
         )}
       </div>
-      <div className="file-preview__body">
+      <div
+        className={
+          isPending && file.isText
+            ? "file-preview__body file-preview__body--loading"
+            : "file-preview__body"
+        }
+      >
+        {isPending && file.isText && <ProgressLine />}
         <PreviewBody file={file} content={content} isPending={isPending} />
       </div>
     </div>
@@ -102,24 +111,26 @@ function PreviewBody({ file, content, isPending }: FilePreviewProps & { file: Sk
       </div>
     );
   }
-  if (isPending) return <p style={noteStyle}>読み込み中です…</p>;
+  if (isPending) return <PreviewBodySkeleton />;
   if (!content?.ok) {
     return <p style={noteStyle}>中身を読み込めませんでした。</p>;
   }
   return (
-    <pre
-      style={{
-        margin: 0,
-        padding: 24,
-        fontFamily: monoFont,
-        fontSize: 13,
-        lineHeight: 1.7,
-        color: "var(--color-text)",
-        whiteSpace: "pre-wrap",
-        overflowX: "auto"
-      }}
-    >
-      {content.value}
-    </pre>
+    <div className="content-reveal">
+      <pre
+        style={{
+          margin: 0,
+          padding: 24,
+          fontFamily: monoFont,
+          fontSize: 13,
+          lineHeight: 1.7,
+          color: "var(--color-text)",
+          whiteSpace: "pre-wrap",
+          overflowX: "auto"
+        }}
+      >
+        {content.value}
+      </pre>
+    </div>
   );
 }

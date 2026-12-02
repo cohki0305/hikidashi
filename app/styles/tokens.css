@@ -29,5 +29,10 @@
   --color-avatar-4-fg: #166534;
   --color-avatar-5-bg: #f3e8ff;
   --color-avatar-5-fg: #6b21a8;
+  --skeleton-base: #e1e8f0;
+  --skeleton-soft: #eaf0f6;
+  --progress-track: rgb(29 78 216 / 8%);
+  --progress-bar: #1d4ed8;
+  --progress-bar-light: #3b82f6;
   --font-sans: Inter, "Noto Sans JP", sans-serif;
 }

@@ -53,4 +53,27 @@ describe("ファイルブラウザ", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(tree.classList.contains("file-browser__tree--open")).toBe(false);
   });
+
+  test("本文の取得中でもツリーの別ファイルを選べる", () => {
+    const onSelect = mock((_path: string) => {});
+    const { container } = render(
+      <FileBrowser
+        files={files}
+        selectedPath="SKILL.md"
+        onSelect={onSelect}
+        selected={selected}
+        content={undefined}
+        isPending={true}
+      />
+    );
+    expect(container.querySelector(".file-preview__body--loading")).toBeTruthy();
+    const other = files.find((f) => f.path !== "SKILL.md");
+    const tree = container.querySelector(".file-browser__tree") as HTMLElement;
+    const row = Array.from(tree.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes(other?.path.split("/").pop() ?? "\0")
+    );
+    expect(row).toBeTruthy();
+    fireEvent.click(row as HTMLElement);
+    expect(onSelect).toHaveBeenCalled();
+  });
 });

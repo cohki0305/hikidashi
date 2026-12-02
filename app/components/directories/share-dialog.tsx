@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Avatar } from "@/app/components/ui/avatar";
 import { MenuButton, type MenuEntry } from "@/app/components/ui/menu-button";
+import { Skeleton, SkeletonRegion, skeletonFade } from "@/app/components/ui/skeleton";
 import type { DirectoryRole, DirectorySharesResponse } from "@/shared/schemas/directories";
 import type { MemberView } from "@/shared/schemas/members";
 import {
@@ -238,6 +239,42 @@ function DialogFrame({
   );
 }
 
+function ShareSkeleton() {
+  return (
+    <SkeletonRegion label="共有設定を読み込んでいます" style={{ display: "grid", gap: 16 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: 12,
+          borderRadius: 10,
+          background: "var(--color-bg)"
+        }}
+      >
+        <div style={{ flex: 1, display: "grid", gap: 6 }}>
+          <Skeleton width={132} height={14} />
+          <Skeleton width={200} height={12} variant="soft" style={{ maxWidth: "100%" }} />
+        </div>
+        <Skeleton width={94} height={34} shape="btn" />
+      </div>
+      <Skeleton width={92} height={12} variant="soft" />
+      <div style={{ display: "grid" }}>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className={`share-skeleton-row ${skeletonFade(i)}`} style={rowStyle}>
+            <Skeleton width={32} height={32} shape="pill" row={i + 1} />
+            <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 6 }}>
+              <Skeleton width={[120, 104, 136][i]} height={13} row={i + 1} />
+              <Skeleton width={[184, 160, 200][i]} height={12} variant="soft" row={i + 1} />
+            </span>
+            <Skeleton width={92} height={34} variant="soft" shape="btn" row={i + 1} />
+          </div>
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function StatusFrame({
   directoryName,
   directoryPath,
@@ -261,15 +298,7 @@ function StatusFrame({
     >
       <div style={{ padding: 20 }}>
         {loading ? (
-          <div aria-busy="true" style={{ display: "grid", gap: 10 }}>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
-              共有設定を読み込んでいます…
-            </p>
-            <div style={{ height: 14, borderRadius: 6, background: "var(--color-bg)" }} />
-            <div
-              style={{ height: 14, width: "70%", borderRadius: 6, background: "var(--color-bg)" }}
-            />
-          </div>
+          <ShareSkeleton />
         ) : (
           <p
             role="alert"

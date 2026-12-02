@@ -70,17 +70,30 @@ describe("ファイルの中身", () => {
     expect(screen.queryByText("コピー済み")).toBeNull();
   });
 
-  test("読み込み中はパスと案内を出し、コピーボタンは出さない", () => {
-    renderPreview(textFile, undefined, true);
+  test("読み込み中はヘッダーを残し、本文領域だけが進捗ライン付きの骨組みになる", () => {
+    const { container } = renderPreview(textFile, undefined, true);
     expect(screen.getByText("guide-intro.md")).toBeTruthy();
-    expect(screen.getByText("読み込み中です…")).toBeTruthy();
+    expect(screen.getByText("600 B")).toBeTruthy();
+    expect(screen.queryByText("読み込み中です…")).toBeNull();
+    const body = container.querySelector(".file-preview__body");
+    expect(body?.classList.contains("file-preview__body--loading")).toBe(true);
+    expect(body?.querySelector(".progress-line")).toBeTruthy();
+    expect(body?.querySelector('[aria-busy="true"]')).toBeTruthy();
+    expect(screen.getAllByText("読み込み中です").length).toBe(1);
     expect(screen.queryByRole("button", { name: "内容をコピー" })).toBeNull();
+  });
+
+  test("取得後の本文は content-reveal を持つ", () => {
+    const { container } = renderPreview(textFile, { ok: true, value: "本文です" });
+    expect(container.querySelector(".content-reveal pre")).toBeTruthy();
+    expect(container.querySelector(".file-preview__body--loading")).toBeNull();
   });
 
   test("取れなかったときはパスと案内を出し、コピーボタンは出さない", () => {
     renderPreview(textFile, { ok: false, kind: "upstream", message: "読み込みに失敗しました" });
     expect(screen.getByText("guide-intro.md")).toBeTruthy();
     expect(screen.getByText("中身を読み込めませんでした。")).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.queryByRole("button", { name: "内容をコピー" })).toBeNull();
   });
 
@@ -113,5 +126,10 @@ describe("ファイルの中身", () => {
     const mobileBlock = css.slice(css.lastIndexOf("@media (max-width: 720px)"));
     expect(css).toMatch(/\.file-preview__body\s*\{[^}]*overflow:\s*auto/);
     expect(mobileBlock).toMatch(/\.file-preview__body\s*\{[^}]*overflow:\s*visible/);
+  });
+
+  test(".file-preview__body--loading は min-height 320px を持つ", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../../styles.css"), "utf8");
+    expect(css).toMatch(/\.file-preview__body--loading\s*\{[^}]*min-height:\s*320px/);
   });
 });
