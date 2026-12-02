@@ -65,6 +65,20 @@ describe("FolderModal", () => {
     expect(btn.style.background).toContain("--color-danger");
   });
 
+  test("全種別に右上の閉じるボタンがあり、押すと閉じる", () => {
+    const onClose = mock(() => {});
+    render(<FolderModal kind="delete" name="営業" onConfirm={() => {}} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test("名前入力は app-input でインラインの枠線を持たない", () => {
+    render(<FolderModal kind="rename" currentName="旧" onSubmit={() => {}} onClose={() => {}} />);
+    const input = screen.getByLabelText("フォルダ名") as HTMLInputElement;
+    expect(input.className).toContain("app-input");
+    expect(input.style.border).toBe("");
+  });
+
   test("作成・名前変更: 開いたら入力にフォーカス。変更なしは押せない", () => {
     render(<FolderModal kind="rename" currentName="旧" onSubmit={() => {}} onClose={() => {}} />);
     expect(document.activeElement).toBe(screen.getByLabelText("フォルダ名"));
@@ -117,9 +131,15 @@ describe("FolderModal", () => {
     expect(onPreview).toHaveBeenCalledWith("hr");
     expect(
       screen.getByText(
-        "移動すると、人事 を使える人に見えるようになります。営業 だけの人は見られなくなります。"
+        (_, el) =>
+          el?.tagName === "P" &&
+          el.textContent ===
+            "移動すると、「人事」を使える人に見えるようになります。「営業」だけの人は見られなくなります。"
       )
     ).toBeTruthy();
+    for (const label of ["「人事」", "「営業」"]) {
+      expect(screen.getByText(label).style.whiteSpace).toBe("nowrap");
+    }
     expect(screen.getByText("補足です")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "人事 に移動" }));
     expect(onSubmit).toHaveBeenCalledWith("hr");

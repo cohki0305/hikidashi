@@ -120,6 +120,7 @@ const rowStyle = (active: boolean, height: number) =>
     display: "flex",
     flex: 1,
     minWidth: 0,
+    boxSizing: "border-box",
     alignItems: "center",
     gap: 8,
     minHeight: height,
@@ -170,6 +171,7 @@ function Branch({ nodes, selectedId, collapsed, toggle, onSelect, height, sheet 
                     alignItems: "center",
                     justifyContent: "center",
                     width: 24,
+                    flexShrink: 0,
                     height,
                     border: "none",
                     background: "transparent",
@@ -204,8 +206,8 @@ function Branch({ nodes, selectedId, collapsed, toggle, onSelect, height, sheet 
             {open && children.length > 0 && (
               <ul
                 style={{
-                  margin: "0 0 0 20px",
-                  padding: 0,
+                  margin: "0 0 0 12px",
+                  padding: "0 0 0 8px",
                   borderLeft: "1px solid var(--color-border)"
                 }}
               >
@@ -256,7 +258,7 @@ export function DirectoryTree({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "0 8px 8px",
+          padding: "0 0 8px 8px",
           fontSize: 13,
           fontWeight: 700,
           color: "var(--color-text-sub)"
@@ -294,7 +296,7 @@ export function DirectoryTree({
             className="tree-row"
             aria-current={allActive ? "true" : undefined}
             onClick={() => onSelect(null)}
-            style={rowStyle(allActive, height)}
+            style={{ ...rowStyle(allActive, height), width: "100%" }}
           >
             <GridIcon />
             <span>すべてのスキル</span>
@@ -326,6 +328,7 @@ export function DirectoryTree({
             alignItems: "center",
             justifyContent: "center",
             gap: 6,
+            boxSizing: "border-box",
             width: "100%",
             minHeight: height,
             marginTop: 12,

@@ -38,7 +38,7 @@ const overlayStyle = {
   alignItems: "center",
   justifyContent: "center",
   padding: 16,
-  background: "var(--color-overlay, color-mix(in srgb, var(--color-text) 35%, transparent))"
+  background: "var(--color-overlay)"
 } as const;
 
 const frameStyle = {
@@ -70,12 +70,7 @@ const rowStyle = {
 } as const;
 const fieldStyle = {
   minHeight: 44,
-  padding: "6px 10px",
-  border: "1px solid var(--color-border-input)",
-  borderRadius: 8,
-  background: "var(--color-surface)",
-  color: "var(--color-text)",
-  boxSizing: "border-box"
+  padding: "6px 10px"
 } as const;
 const badgeStyle = {
   padding: "2px 8px",
@@ -91,7 +86,7 @@ const primaryButtonStyle = {
   border: "none",
   borderRadius: 8,
   background: "var(--color-primary)",
-  color: "var(--color-primary-text, var(--color-surface))",
+  color: "var(--color-surface)",
   fontWeight: 700,
   cursor: "pointer"
 } as const;
@@ -452,6 +447,7 @@ function ShareDialogBody({
                 value={email}
                 type="email"
                 placeholder="name@example.com"
+                className="app-input"
                 style={fieldStyle}
                 onChange={(e) => {
                   setEmail(e.target.value);

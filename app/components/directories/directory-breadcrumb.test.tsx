@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { DirectoryItem, DirectoryRole } from "@/shared/schemas/directories";
 import { DirectoryBreadcrumb } from "./directory-breadcrumb";
@@ -34,7 +36,7 @@ type Access = {
 function setup(
   directories: DirectoryItem[],
   selectedId: string | null,
-  extra: { access?: Access | null; compact?: boolean } = {}
+  extra: { access?: Access | null; compact?: boolean; onOpenFolderSheet?: () => void } = {}
 ) {
   const handlers = {
     onSelect: mock(() => {}),
@@ -152,5 +154,78 @@ describe("フォルダ見出し", () => {
     setup(tree("manager"), "c", { access: null });
     expect(screen.queryByText(/人が使えます/)).toBeNull();
     expect(screen.queryByText(/チーム全員は/)).toBeNull();
+  });
+
+  test("個別 0 人・チーム公開は「0人が使えます」を出さず AvatarStack も出ない", () => {
+    const { container } = render(
+      <DirectoryBreadcrumb
+        directories={tree("manager")}
+        selectedId="c"
+        onSelect={() => {}}
+        access={{ memberEmails: [], teamRole: "viewer", teamInheritedFrom: null }}
+      />
+    );
+    expect(screen.queryByText(/0人が使えます/)).toBeNull();
+    expect(screen.getByText("チーム全員は見るだけ")).toBeTruthy();
+    expect(container.querySelector("[data-tone]")).toBeNull();
+  });
+
+  test("個別 0 人・チームなしは「管理者のみが使えます」", () => {
+    setup(tree("manager"), "c", {
+      access: { memberEmails: [], teamRole: null, teamInheritedFrom: null }
+    });
+    expect(screen.getByText("管理者のみが使えます")).toBeTruthy();
+  });
+
+  test("onOpenFolderSheet があれば見出しの隣に切替ボタンが出て、h1 はフォルダ名のみ", () => {
+    const onOpenFolderSheet = mock(() => {});
+    setup(tree("manager"), "c", { onOpenFolderSheet });
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.textContent).toBe("資料");
+    const btn = document.querySelector("button.index-folder-switch") as HTMLButtonElement;
+    expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(h1.parentElement?.contains(btn)).toBe(true);
+    fireEvent.click(btn);
+    expect(onOpenFolderSheet).toHaveBeenCalledTimes(1);
+  });
+
+  test("onOpenFolderSheet が無ければ切替ボタンは出ない", () => {
+    setup(tree("manager"), "c");
+    expect(document.querySelector("button.index-folder-switch")).toBeNull();
+  });
+
+  test("フォルダ未選択なら場所のナビは出ない", () => {
+    setup(tree("manager"), null);
+    expect(screen.queryByRole("navigation", { name: "場所" })).toBeNull();
+  });
+
+  test("compact 未指定時は h1 と共有ボタンに CSS メディアクエリを遮るインライン style が付かない", () => {
+    setup(tree("manager"), "c");
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.className).toBe("dir-heading__title");
+    expect(h1.style.fontSize).toBe("");
+    expect(h1.style.margin).toBe("");
+    expect(h1.style.color).toBe("");
+
+    const shareBtn = screen.getByRole("button", { name: "共有" });
+    expect(shareBtn.className).toBe("dir-heading__share-btn");
+    expect(shareBtn.style.padding).toBe("");
+    expect(shareBtn.style.paddingLeft).toBe("");
+    expect(shareBtn.style.paddingRight).toBe("");
+  });
+
+  test("モバイル用 .index-folder-switch にボタン外観と操作領域のスタイルが定義されている", () => {
+    const css = readFileSync(resolve(import.meta.dir, "../../styles.css"), "utf8");
+    const mobileBlock = css.slice(css.lastIndexOf("@media (max-width: 720px)"));
+    const match = mobileBlock.match(/\.index-folder-switch\s*\{([^}]*)\}/);
+    expect(match).not.toBeNull();
+    const rule = match?.[1] ?? "";
+    expect(rule).toMatch(/border:\s*1px solid var\(--color-border\)/);
+    expect(rule).toMatch(/background:\s*var\(--color-surface\)/);
+    expect(rule).toMatch(/padding:\s*0 12px/);
+    expect(rule).toMatch(/gap:\s*6px/);
+    expect(rule).toMatch(/cursor:\s*pointer/);
+    expect(rule).toMatch(/min-width:\s*44px/);
+    expect(rule).toMatch(/min-height:\s*44px/);
   });
 });

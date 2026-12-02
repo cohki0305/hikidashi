@@ -109,6 +109,13 @@ const inheritedAll = {
 };
 
 describe("ShareDialog", () => {
+  test("メール入力は app-input でインラインの枠線を持たない", () => {
+    setup();
+    const input = screen.getByLabelText("メールアドレス") as HTMLInputElement;
+    expect(input.className).toContain("app-input");
+    expect(input.style.border).toBe("");
+  });
+
   test("見出しで名前と場所を出し、開いたら入力欄にフォーカスが入る", () => {
     setup();
     const dialog = screen.getByRole("dialog");

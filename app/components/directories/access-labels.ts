@@ -60,3 +60,16 @@ export function inheritedLabel(name: string | null | undefined): string {
   const n = (name ?? "").trim();
   return n ? `${n}から引き継ぎ` : "上のフォルダから引き継ぎ";
 }
+
+/** 共有サマリーの文言。個別の人数とチーム全員の範囲を 1 行にまとめる。 */
+export function formatAccessSummary(access: AccessSummary): string {
+  const n = access.memberEmails.length;
+  const teamText =
+    access.teamRole === null
+      ? null
+      : access.teamInheritedFrom !== null
+        ? `チーム全員は${ROLE_LABEL[access.teamRole]}（${inheritedLabel(access.teamInheritedFrom)}）`
+        : `チーム全員は${ROLE_LABEL[access.teamRole]}`;
+  if (n > 0) return `${n}人が使えます ・ ${teamText ?? "チーム全員は使えません"}`;
+  return teamText ?? "管理者のみが使えます";
+}

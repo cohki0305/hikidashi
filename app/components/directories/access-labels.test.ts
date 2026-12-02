@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { DirectorySharesResponse } from "@/shared/schemas/directories";
 import {
   displayName,
+  formatAccessSummary,
   inheritedLabel,
   MY_ROLE_BADGE,
   ROLE_DESCRIPTION,
@@ -101,5 +102,39 @@ describe("summarizeAccess", () => {
       ]
     };
     expect(summarizeAccess(s)).toMatchObject({ teamRole: "editor", teamInheritedFrom: "乙" });
+  });
+});
+
+describe("formatAccessSummary", () => {
+  const base = { memberEmails: [] as string[], teamRole: null, teamInheritedFrom: null };
+  test("個別あり・チーム公開", () => {
+    expect(
+      formatAccessSummary({
+        ...base,
+        memberEmails: ["a@example.com", "b@example.com"],
+        teamRole: "editor"
+      })
+    ).toBe("2人が使えます ・ チーム全員は公開もできる");
+  });
+  test("個別あり・チーム公開なし", () => {
+    expect(formatAccessSummary({ ...base, memberEmails: ["a@example.com"] })).toBe(
+      "1人が使えます ・ チーム全員は使えません"
+    );
+  });
+  test("個別なし・チーム公開", () => {
+    expect(formatAccessSummary({ ...base, teamRole: "viewer" })).toBe("チーム全員は見るだけ");
+  });
+  test("どちらも無ければ管理者のみ", () => {
+    expect(formatAccessSummary(base)).toBe("管理者のみが使えます");
+  });
+  test("引き継ぎ元あり", () => {
+    expect(formatAccessSummary({ ...base, teamRole: "viewer", teamInheritedFrom: "営業" })).toBe(
+      "チーム全員は見るだけ（営業から引き継ぎ）"
+    );
+  });
+  test("引き継ぎ元がマスク（空文字）なら上のフォルダ表記", () => {
+    expect(formatAccessSummary({ ...base, teamRole: "viewer", teamInheritedFrom: "" })).toBe(
+      "チーム全員は見るだけ（上のフォルダから引き継ぎ）"
+    );
   });
 });

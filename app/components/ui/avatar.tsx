@@ -45,6 +45,7 @@ type AvatarStackProps = { emails: string[]; size?: number; max?: number };
 
 /** 最大 3 個を少し重ねて並べ、残りは +N で示す。 */
 export function AvatarStack({ emails, size = 28, max = 3 }: AvatarStackProps) {
+  if (emails.length === 0) return null;
   const shown = emails.slice(0, max);
   const rest = emails.length - shown.length;
   return (

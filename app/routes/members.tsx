@@ -220,16 +220,13 @@ export function MembersPage() {
                   <input
                     id="invite-url"
                     readOnly
+                    className="app-input"
                     value={created.url}
                     style={{
                       flex: "1 1 280px",
                       minHeight: 44,
-                      boxSizing: "border-box",
                       padding: "0 14px",
-                      border: "1px solid var(--color-border-input)",
-                      borderRadius: 8,
                       fontSize: 15,
-                      color: "var(--color-text)",
                       background: "var(--color-bg)"
                     }}
                   />
@@ -362,26 +359,37 @@ export function MembersPage() {
               >
                 <Avatar email={member.email} size={36} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontWeight: 600 }}>
-                    {name}
-                    {member.isMe ? "（あなた）" : ""}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      fontWeight: 600
+                    }}
+                  >
+                    <span>
+                      {name}
+                      {member.isMe ? "（あなた）" : ""}
+                    </span>
+                    {member.role === "admin" ? (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                          whiteSpace: "nowrap",
+                          background: "var(--color-primary-soft)",
+                          color: "var(--color-primary)"
+                        }}
+                      >
+                        {ROLE_LABEL.admin}
+                      </span>
+                    ) : null}
                   </div>
                   <div style={{ ...mutedStyle, overflowWrap: "anywhere" }}>{member.email}</div>
                 </div>
-                {member.role === "admin" ? (
-                  <span
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      padding: "2px 8px",
-                      borderRadius: 999,
-                      background: "var(--color-primary-soft)",
-                      color: "var(--color-primary)"
-                    }}
-                  >
-                    {ROLE_LABEL.admin}
-                  </span>
-                ) : null}
                 {hasMenu ? (
                   <MenuButton
                     ariaLabel={`${name} の操作`}

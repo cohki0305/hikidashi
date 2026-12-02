@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   displayName,
-  ROLE_LABEL,
+  formatAccessSummary,
   summarizeAccess
 } from "@/app/components/directories/access-labels";
 import { FolderModal } from "@/app/components/directories/folder-modal";
@@ -95,13 +95,7 @@ export function SkillDetailPage({ name }: { name: string }) {
   );
   const previewSummary =
     previewTarget?.role === "manager" && previewShares.data?.ok
-      ? (() => {
-          const access = summarizeAccess(previewShares.data.value);
-          const team = access.teamRole
-            ? `チーム全員は${ROLE_LABEL[access.teamRole]}`
-            : "チーム全員には共有していません";
-          return `（${access.memberEmails.length}人 ・ ${team}）`;
-        })()
+      ? `（${formatAccessSummary(summarizeAccess(previewShares.data.value))}）`
       : undefined;
   const detail = skill.data?.ok ? skill.data.value : null;
   const files = detail?.files ?? [];

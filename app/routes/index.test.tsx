@@ -289,9 +289,10 @@ describe("フォルダツリーと共有", () => {
     setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業", role: "manager" })], "member", calls));
     renderWith(calls);
     fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
-    expect(await screen.findByText(/人が使えます/)).toBeTruthy();
+    expect(await screen.findByText(/管理者のみが使えます/)).toBeTruthy();
+    expect(screen.queryByText(/0人が使えます/)).toBeNull();
     expect(screen.getByRole("button", { name: "ほかの操作" })).toBeTruthy();
-    expect(screen.getByText(/左のフォルダから開けます/)).toBeTruthy();
+    expect(screen.queryByText(/フォルダ一覧から開けます/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "共有" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
   });
@@ -313,6 +314,59 @@ describe("フォルダツリーと共有", () => {
     renderWith(calls);
     await screen.findByRole("button", { name: /営業/ });
     expect(screen.queryByRole("button", { name: /新しいフォルダ/ })).toBeNull();
+  });
+
+  test("検索欄と件数表示は同じツールバーに並ぶ", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("7 件")).toBeTruthy());
+    const bar = document.querySelector(".index-toolbar") as HTMLElement;
+    expect(bar.contains(screen.getByLabelText("スキルを探す"))).toBe(true);
+    expect(bar.contains(screen.getByText("7 件"))).toBe(true);
+  });
+
+  test("フォルダ切替ボタンは見出しと別に置かれ、h1 を重複させない", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業" })], "member", calls));
+    renderWith(calls);
+    await screen.findByRole("button", { name: /営業/ });
+    expect(screen.getAllByRole("heading", { level: 1 }).length).toBe(1);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("すべてのスキル");
+    const sw = document.querySelector("button.index-folder-switch") as HTMLButtonElement;
+    expect(sw.closest("h1")).toBeNull();
+    fireEvent.click(sw);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  test("最下部の注記: ルート選択時は自分自身を案内しない", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(
+      dirFetch([dir({ id: "d1", name: "全体" }), dir({ id: "d2", name: "営業" })], "member", calls)
+    );
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /全体/ }));
+    expect(
+      await screen.findByText("ほかのフォルダのスキルは、フォルダ一覧から開けます。")
+    ).toBeTruthy();
+    expect(screen.queryByText(/「全体」や/)).toBeNull();
+  });
+
+  test("最下部の注記: 子フォルダでは親の名前を出す", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(
+      dirFetch(
+        [
+          dir({ id: "d1", name: "営業" }),
+          dir({ id: "d2", name: "提案", parentId: "d1", depth: 1, path: "営業/提案" })
+        ],
+        "member",
+        calls
+      )
+    );
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /提案/ }));
+    expect(
+      await screen.findByText("「営業」やほかのフォルダのスキルは、フォルダ一覧から開けます。")
+    ).toBeTruthy();
   });
 
   test("フォルダ切替ボタンからシートを開いて選べる", async () => {

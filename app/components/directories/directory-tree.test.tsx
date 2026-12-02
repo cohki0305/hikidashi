@@ -109,6 +109,22 @@ describe("フォルダツリー", () => {
     expect(screen.getByText("フォルダ")).toBeTruthy();
   });
 
+  test("「すべてのスキル」ボタンは全幅で、件数が右端に寄る", () => {
+    setup();
+    const allButton = screen.getByText("すべてのスキル").closest("button") as HTMLElement;
+    expect(allButton.style.width).toBe("100%");
+    expect(allButton.style.boxSizing).toBe("border-box");
+    const count = screen.getByText("8");
+    expect(count.style.marginLeft).toBe("auto");
+  });
+
+  test("管理者の点線「新しいフォルダ」ボタンは全幅", () => {
+    setup({ isAdmin: true });
+    const button = screen.getByText("新しいフォルダ").closest("button") as HTMLElement;
+    expect(button.style.width).toBe("100%");
+    expect(button.style.boxSizing).toBe("border-box");
+  });
+
   test("sheet では選択行にチェックが付き、sidebar では付かない", () => {
     setup({ selectedId: "d2" });
     expect(screen.queryByRole("img", { name: "選択中" })).toBeNull();

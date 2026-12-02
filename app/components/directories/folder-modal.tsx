@@ -48,11 +48,7 @@ const frameStyle = {
   gap: 14
 } as const;
 const fieldStyle = {
-  padding: "10px 12px",
-  border: "1px solid var(--color-border-input)",
-  borderRadius: 8,
-  background: "var(--color-surface)",
-  color: "var(--color-text)"
+  padding: "10px 12px"
 } as const;
 const subButtonStyle = {
   minHeight: 40,
@@ -98,6 +94,7 @@ function NameForm({
         フォルダ名
         <input
           value={name}
+          className="app-input"
           style={{ ...fieldStyle, fontWeight: 400 }}
           onChange={(e) => setName(e.target.value)}
         />
@@ -223,9 +220,15 @@ function MoveForm({
           }}
         >
           <p style={{ margin: 0 }}>
-            {current
-              ? `移動すると、${selected.name} を使える人に見えるようになります。${current.name} だけの人は見られなくなります。`
-              : `移動すると、${selected.name} を使える人に見えるようになります。`}
+            移動すると、
+            <span style={{ whiteSpace: "nowrap", fontWeight: 600 }}>「{selected.name}」</span>
+            を使える人に見えるようになります。
+            {current ? (
+              <>
+                <span style={{ whiteSpace: "nowrap", fontWeight: 600 }}>「{current.name}」</span>
+                だけの人は見られなくなります。
+              </>
+            ) : null}
           </p>
           {previewSummary ? <p style={{ margin: 0 }}>{previewSummary}</p> : null}
         </div>
@@ -248,9 +251,9 @@ export function FolderModal(props: FolderModalProps) {
   const { error, busy, onClose } = props;
   const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const first = dialogRef.current?.querySelector<HTMLElement>(
-      "input:not(:disabled), button:not(:disabled)"
-    );
+    const first =
+      dialogRef.current?.querySelector<HTMLElement>("input:not(:disabled)") ??
+      dialogRef.current?.querySelector<HTMLElement>("button:not(:disabled)");
     first?.focus();
   }, []);
   const onKeyDown = (e: KeyboardEvent) => {
@@ -280,7 +283,48 @@ export function FolderModal(props: FolderModalProps) {
         style={frameStyle}
         onKeyDown={onKeyDown}
       >
-        <h2 style={{ margin: 0, fontSize: 19 }}>{title}</h2>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 8
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 19 }}>{title}</h2>
+          <button
+            type="button"
+            aria-label="閉じる"
+            onClick={onClose}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: 44,
+              minHeight: 44,
+              marginTop: -8,
+              marginRight: -8,
+              border: "none",
+              background: "transparent",
+              color: "var(--color-text-muted)",
+              cursor: "pointer"
+            }}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
         {error ? (
           <p
             role="alert"

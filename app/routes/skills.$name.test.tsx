@@ -96,7 +96,7 @@ describe("スキルの詳細", () => {
     );
   });
   function folderFetch(
-    role: "viewer" | "editor",
+    role: "viewer" | "editor" | "manager",
     calls: { method: string; url: string; body?: string }[]
   ) {
     const dirs = [
@@ -132,6 +132,25 @@ describe("スキルの詳細", () => {
           headers: { "content-type": "application/json" }
         });
       }
+      if (url.endsWith("/api/directories/dir-sales/shares")) {
+        return new Response(
+          JSON.stringify({
+            direct: [
+              {
+                id: "s1",
+                directoryId: "dir-sales",
+                principalType: "all_members",
+                principalId: "",
+                role: "viewer",
+                createdAt: "2026-01-01",
+                updatedAt: "2026-01-01"
+              }
+            ],
+            inherited: []
+          }),
+          { headers: { "content-type": "application/json" } }
+        );
+      }
       if (method === "PATCH")
         return new Response(JSON.stringify({}), {
           headers: { "content-type": "application/json" }
@@ -166,7 +185,14 @@ describe("スキルの詳細", () => {
     renderPage("minutes-summary", folderFetch("editor", calls));
     fireEvent.click(await screen.findByRole("button", { name: "移動する" }));
     fireEvent.click(await screen.findByRole("radio", { name: /営業/ }));
-    expect(screen.getByText(/営業 を使える人に見えるようになります/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.tagName === "P" &&
+          el.textContent?.startsWith("移動すると、「営業」を使える人に見えるようになります") ===
+            true
+      )
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "営業 に移動" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     const patch = calls.find((c) => c.method === "PATCH");
@@ -177,6 +203,14 @@ describe("スキルの詳細", () => {
       (c) => c.method === "GET" && c.url.endsWith("/api/skills/minutes-summary")
     );
     expect(gets.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("管理できる移動先で個別共有が 0 人でも「0人」を出さない", async () => {
+    renderPage("minutes-summary", folderFetch("manager", []));
+    fireEvent.click(await screen.findByRole("button", { name: "移動する" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /営業/ }));
+    await screen.findByText("（チーム全員は見るだけ）");
+    expect(screen.queryByText(/0人/)).toBeNull();
   });
 
   test("移動に失敗したらサーバーの文言を出す", async () => {

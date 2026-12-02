@@ -22,20 +22,11 @@ export function AppHeader({ current, email }: AppHeaderProps) {
     <header
       style={{ background: "var(--color-surface)", borderBottom: "1px solid var(--color-border)" }}
     >
-      <div
-        style={{
-          maxWidth: 1120,
-          margin: "0 auto",
-          padding: "0 24px",
-          height: 60,
-          display: "flex",
-          alignItems: "center",
-          gap: 24
-        }}
-      >
+      <div className="app-header__inner">
         <Link
           to="/"
           style={{
+            flexShrink: 0,
             fontWeight: 700,
             fontSize: 18,
             color: "var(--color-text)",
@@ -44,10 +35,7 @@ export function AppHeader({ current, email }: AppHeaderProps) {
         >
           hikidashi
         </Link>
-        <nav
-          className="app-header__nav"
-          style={{ flexGrow: 1, flexShrink: 0, alignSelf: "stretch" }}
-        >
+        <nav className="app-header__nav" style={{ flexShrink: 0, alignSelf: "stretch" }}>
           <div style={{ display: "flex", gap: 24, height: "100%", alignItems: "center" }}>
             {NAV_ITEMS.map((item) => {
               const active = item.key === current;
@@ -70,62 +58,64 @@ export function AppHeader({ current, email }: AppHeaderProps) {
             })}
           </div>
         </nav>
-        {email ? (
-          <>
-            <span
-              className="app-header__email"
-              title={email}
-              style={{
-                fontSize: 14,
-                minWidth: 0,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap"
-              }}
+        <div className="app-header__actions">
+          {email ? (
+            <>
+              <span
+                className="app-header__email"
+                title={email}
+                style={{
+                  fontSize: 14,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap"
+                }}
+              >
+                {email}
+              </span>
+              <button
+                type="button"
+                className="app-header__account"
+                aria-label={`アカウント ${email}`}
+                title={email}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  padding: 0
+                }}
+              >
+                <Avatar email={email} size={32} />
+              </button>
+            </>
+          ) : null}
+          <span className="app-header__menu">
+            <MenuButton
+              ariaLabel="メニュー"
+              align="right"
+              items={NAV_ITEMS.map((item) => ({
+                label: item.label,
+                onSelect: () => {
+                  window.location.href = item.href;
+                }
+              }))}
             >
-              {email}
-            </span>
-            <button
-              type="button"
-              className="app-header__account"
-              aria-label={`アカウント ${email}`}
-              title={email}
-              style={{
-                border: "none",
-                background: "transparent",
-                cursor: "pointer",
-                padding: 0
-              }}
-            >
-              <Avatar email={email} size={32} />
-            </button>
-          </>
-        ) : null}
-        <span className="app-header__menu">
-          <MenuButton
-            ariaLabel="メニュー"
-            align="right"
-            items={NAV_ITEMS.map((item) => ({
-              label: item.label,
-              onSelect: () => {
-                window.location.href = item.href;
-              }
-            }))}
-          >
-            <svg
-              aria-hidden="true"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-          </MenuButton>
-        </span>
+              <svg
+                aria-hidden="true"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              >
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </MenuButton>
+          </span>
+        </div>
       </div>
     </header>
   );

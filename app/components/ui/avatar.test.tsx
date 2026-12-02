@@ -32,4 +32,8 @@ describe("AvatarStack", () => {
     const { queryByTestId } = render(<AvatarStack emails={["a@example.com"]} />);
     expect(queryByTestId("avatar-rest")).toBeNull();
   });
+  test("0 件なら何も描画しない", () => {
+    const { container } = render(<AvatarStack emails={[]} />);
+    expect(container.firstChild).toBeNull();
+  });
 });

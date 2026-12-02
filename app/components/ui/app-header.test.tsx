@@ -76,6 +76,29 @@ describe("画面の上の帯", () => {
     ]);
   });
 
+  test("内側の要素は全幅で、インラインの最大幅を持たない", () => {
+    const { container } = render(<AppHeader current="skills" email="sato@example.com" />);
+    const inner = container.querySelector("header > div");
+    expect(inner?.className).toContain("app-header__inner");
+    expect((inner as HTMLElement).style.maxWidth).toBe("");
+  });
+
+  test("メール・アカウントボタン・メニューボタンが右側の操作群に収まる", () => {
+    const { container } = render(<AppHeader current="skills" email="sato@example.com" />);
+    const actions = container.querySelector(".app-header__actions") as HTMLElement;
+    expect(actions).toBeTruthy();
+    expect(actions.querySelector(".app-header__email")).toBeTruthy();
+    expect(actions.querySelector(".app-header__account")).toBeTruthy();
+    expect(actions.querySelector(".app-header__menu")).toBeTruthy();
+  });
+
+  test("メール未指定でもメニューボタンは操作群の中にある", () => {
+    const { container } = render(<AppHeader current="skills" />);
+    const actions = container.querySelector(".app-header__actions") as HTMLElement;
+    expect(actions.querySelector(".app-header__menu")).toBeTruthy();
+    expect(actions.querySelector(".app-header__email")).toBeNull();
+  });
+
   test("ロゴ画像を置かない", () => {
     const { container } = render(<AppHeader current="skills" email="sato@example.com" />);
     expect(container.querySelector("img")).toBeNull();

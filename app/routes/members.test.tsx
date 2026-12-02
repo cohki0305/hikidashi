@@ -136,6 +136,17 @@ describe("メンバーの画面", () => {
     expect(screen.getByRole("button", { name: "止める" })).toBeTruthy();
   });
 
+  test("管理者バッジは名前と同じ行に並び、一般メンバーには出ない", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    const meRow = screen.getByText("me（あなた）").parentElement as HTMLElement;
+    expect(within(meRow).getByText("管理者")).toBeTruthy();
+    const ownerRow = screen.getByText("owner").parentElement as HTMLElement;
+    expect(within(ownerRow).getByText("管理者")).toBeTruthy();
+    const hanakoRow = screen.getByText("hanako").parentElement as HTMLElement;
+    expect(within(hanakoRow).queryByText("管理者")).toBeNull();
+  });
+
   test("招待リンクを読み込めなかったら、無いとは書かない", async () => {
     setup({ invites: async () => json({ error: "x" }, 500) });
     await waitFor(() => expect(screen.getByText("読み込めませんでした。")).toBeTruthy());
@@ -164,6 +175,8 @@ describe("メンバーの画面", () => {
     const input = (await screen.findByLabelText("招待リンク")) as HTMLInputElement;
     expect(input.value).toBe("https://hikidashi.example.test/join?key=hkd_iv_test");
     expect(input.readOnly).toBe(true);
+    expect(input.className).toContain("app-input");
+    expect(input.style.border).toBe("");
     expect(screen.getByText("11月19日まで使えます")).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/invites")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));

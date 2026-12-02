@@ -3,7 +3,7 @@ import { AvatarStack } from "@/app/components/ui/avatar";
 import { MenuButton } from "@/app/components/ui/menu-button";
 import type { DirectoryItem } from "@/shared/schemas/directories";
 import { MAX_DIRECTORY_DEPTH } from "@/shared/schemas/directories";
-import { MY_ROLE_BADGE, ROLE_LABEL } from "./access-labels";
+import { formatAccessSummary, MY_ROLE_BADGE, ROLE_LABEL } from "./access-labels";
 
 export { ROLE_LABEL };
 
@@ -26,6 +26,8 @@ type DirectoryBreadcrumbProps = {
   access?: Access | null;
   /** モバイル時。共有をアイコンだけにする。 */
   compact?: boolean;
+  /** モバイル時。見出しの隣にフォルダ切替ボタンを出し、押すと呼ぶ。 */
+  onOpenFolderSheet?: () => void;
 };
 
 function ancestors(directories: DirectoryItem[], current: DirectoryItem): DirectoryItem[] {
@@ -90,11 +92,11 @@ const MoreIcon = () => (
   </Icon>
 );
 
-function teamText(access: Access): string {
-  if (!access.teamRole) return "チーム全員は使えません";
-  const from = access.teamInheritedFrom ? `（${access.teamInheritedFrom}から引き継ぎ）` : "";
-  return `チーム全員は${ROLE_LABEL[access.teamRole]}${from}`;
-}
+const ChevronDown = () => (
+  <Icon>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
 
 /** 選択中フォルダの場所・自分の権限・共有状況・管理操作を見せる見出し。 */
 export function DirectoryBreadcrumb({
@@ -106,7 +108,8 @@ export function DirectoryBreadcrumb({
   onRename,
   onDelete,
   access,
-  compact
+  compact,
+  onOpenFolderSheet
 }: DirectoryBreadcrumbProps) {
   const current = selectedId ? directories.find((d) => d.id === selectedId) : undefined;
   const chain = current ? ancestors(directories, current) : [];
@@ -115,49 +118,61 @@ export function DirectoryBreadcrumb({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <nav aria-label="場所">
-        <ol
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 2,
-            margin: 0,
-            padding: 0,
-            color: "var(--color-text-muted)"
-          }}
-        >
-          {current && (
-            <>
-              <li style={{ listStyle: "none" }}>
-                <button type="button" style={linkStyle} onClick={() => onSelect(null)}>
-                  すべてのスキル
-                </button>
-              </li>
-              {parents.map((d) => (
-                <li
-                  key={d.id}
-                  style={{
-                    listStyle: "none",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 2
-                  }}
-                >
-                  <Chevron />
-                  <button type="button" style={linkStyle} onClick={() => onSelect(d.id)}>
-                    {d.name}
+      {current && (
+        <nav aria-label="場所">
+          <ol
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 2,
+              margin: 0,
+              padding: 0,
+              color: "var(--color-text-muted)"
+            }}
+          >
+            {current && (
+              <>
+                <li style={{ listStyle: "none" }}>
+                  <button type="button" style={linkStyle} onClick={() => onSelect(null)}>
+                    すべてのスキル
                   </button>
                 </li>
-              ))}
-            </>
-          )}
-        </ol>
-      </nav>
+                {parents.map((d) => (
+                  <li
+                    key={d.id}
+                    style={{
+                      listStyle: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 2
+                    }}
+                  >
+                    <Chevron />
+                    <button type="button" style={linkStyle} onClick={() => onSelect(d.id)}>
+                      {d.name}
+                    </button>
+                  </li>
+                ))}
+              </>
+            )}
+          </ol>
+        </nav>
+      )}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <h1 style={{ margin: 0, fontSize: 24, color: "var(--color-text)" }}>
-          {current ? current.name : "すべてのスキル"}
-        </h1>
+        <h1 className="dir-heading__title">{current ? current.name : "すべてのスキル"}</h1>
+        {onOpenFolderSheet && (
+          <button
+            type="button"
+            className="index-folder-switch"
+            aria-haspopup="dialog"
+            aria-label="フォルダを変える"
+            onClick={onOpenFolderSheet}
+          >
+            <span>フォルダを変える</span>
+            <ChevronDown />
+          </button>
+        )}
         {current && (
           <span
             style={{
@@ -181,12 +196,13 @@ export function DirectoryBreadcrumb({
           <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8 }}>
             <button
               type="button"
-              aria-label={compact ? "共有" : undefined}
+              className="dir-heading__share-btn"
+              aria-label="共有"
               onClick={onShare}
               style={{
                 minHeight: 44,
                 minWidth: 44,
-                padding: compact ? 0 : "0 16px",
+                ...(compact ? { padding: 0 } : {}),
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -200,7 +216,7 @@ export function DirectoryBreadcrumb({
               }}
             >
               <ShareIcon />
-              {!compact && "共有"}
+              {!compact && <span className="dir-heading__share-label">共有</span>}
             </button>
             <MenuButton
               ariaLabel="ほかの操作"
@@ -232,10 +248,8 @@ export function DirectoryBreadcrumb({
             color: "var(--color-text-muted)"
           }}
         >
-          <AvatarStack emails={access.memberEmails} />
-          <span>
-            {access.memberEmails.length}人が使えます ・ {teamText(access)}
-          </span>
+          {access.memberEmails.length > 0 && <AvatarStack emails={access.memberEmails} />}
+          <span>{formatAccessSummary(access)}</span>
         </div>
       )}
     </div>

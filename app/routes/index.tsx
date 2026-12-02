@@ -146,18 +146,13 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
     ? dirList.find((d) => d.id === current.parentId)?.name
     : undefined;
 
+  const hasOtherFolders = Boolean(current && dirList.some((d) => d.id !== current.id));
+
   return (
     <div style={{ minHeight: "100vh" }}>
       <AppHeader current="skills" email={email} />
-      <div className="index-layout" style={{ gap: 0 }}>
-        <aside
-          className="index-sidebar"
-          style={{
-            background: "var(--color-surface)",
-            borderRight: "1px solid var(--color-border)",
-            alignSelf: "stretch"
-          }}
-        >
+      <div className="index-layout">
+        <aside className="index-sidebar">
           <DirectoryTree
             directories={dirList}
             selectedId={selectedId}
@@ -176,31 +171,6 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
             gap: 14
           }}
         >
-          <button
-            type="button"
-            className="index-folder-switch"
-            aria-haspopup="dialog"
-            onClick={() => open({ kind: "sheet" })}
-            style={{
-              flexDirection: "column",
-              alignItems: "flex-start",
-              justifyContent: "center",
-              gap: 2,
-              padding: "6px 14px",
-              border: "1px solid var(--color-border)",
-              borderRadius: 8,
-              background: "var(--color-surface)",
-              color: "var(--color-text)",
-              textAlign: "left",
-              cursor: "pointer"
-            }}
-          >
-            {parentName ? (
-              <span style={{ fontSize: 11, color: "var(--color-text-muted)" }}>{parentName}</span>
-            ) : null}
-            <span style={{ fontWeight: 600 }}>{current ? current.name : "すべてのスキル"}</span>
-            <span style={{ fontSize: 12, color: "var(--color-primary)" }}>フォルダを変える</span>
-          </button>
           <DirectoryBreadcrumb
             directories={dirList}
             selectedId={selectedId}
@@ -210,14 +180,21 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
             onRename={() => open({ kind: "rename" })}
             onDelete={() => open({ kind: "delete" })}
             access={access}
+            onOpenFolderSheet={() => open({ kind: "sheet" })}
           />
-          <SkillSearch value={query} onChange={setQuery} />
+          <div className="index-toolbar">
+            <SkillSearch value={query} onChange={setQuery} />
+            {!loading && !failed ? (
+              <p className="index-toolbar__count" style={mutedStyle}>
+                {countLabel}
+              </p>
+            ) : null}
+          </div>
 
           {loading ? <p style={mutedStyle}>読み込み中です…</p> : null}
           {failed ? (
             <p style={mutedStyle}>読み込めませんでした。時間をおいて開き直してください</p>
           ) : null}
-          {!loading && !failed ? <p style={mutedStyle}>{countLabel}</p> : null}
 
           {!loading && !failed && shown.length === 0 ? (
             <p style={{ ...mutedStyle, fontSize: 15 }}>見つかるスキルはありません。</p>
@@ -231,9 +208,11 @@ export function IndexPage({ directoryId, onDirectoryChange }: IndexPageProps = {
               ))}
             </div>
           ) : null}
-          {current ? (
+          {hasOtherFolders ? (
             <p style={{ ...mutedStyle, fontSize: 13 }}>
-              「{parentName ?? current.name}」や他のフォルダのスキルは、左のフォルダから開けます。
+              {parentName
+                ? `「${parentName}」やほかのフォルダのスキルは、フォルダ一覧から開けます。`
+                : "ほかのフォルダのスキルは、フォルダ一覧から開けます。"}
             </p>
           ) : null}
         </main>
