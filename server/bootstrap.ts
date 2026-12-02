@@ -2,6 +2,8 @@ import type { SkillDb } from "@/server/db";
 import { type AccessVerifier, createAccessVerifier } from "@/server/lib/access/verify-access-jwt";
 import { issuerOf } from "@/server/lib/oauth/issuer";
 import { type R2S3Config, r2S3ConfigFrom } from "@/server/lib/r2/presign";
+import { DirectoryRepository } from "@/server/repositories/directory-repository";
+import { DirectoryShareRepository } from "@/server/repositories/directory-share-repository";
 import { InviteLinkRepository } from "@/server/repositories/invite-link-repository";
 import { MemberRepository } from "@/server/repositories/member-repository";
 import { OauthAccessTokenRepository } from "@/server/repositories/oauth-access-token-repository";
@@ -13,9 +15,12 @@ import { SkillFileRepository } from "@/server/repositories/skill-file-repository
 import { createSkillDb, SkillRepository } from "@/server/repositories/skill-repository";
 import { SkillVersionRepository } from "@/server/repositories/skill-version-repository";
 import { UploadRepository } from "@/server/repositories/upload-repository";
+import { DirectoryService } from "@/server/services/directory-service";
 import { McpService } from "@/server/services/mcp-service";
 import { MemberService } from "@/server/services/member-service";
 import { OauthService } from "@/server/services/oauth-service";
+import { PermissionService } from "@/server/services/permission-service";
+import { parseOwnerEmails } from "@/server/services/permission-service/roles";
 import { PublishService } from "@/server/services/publish-service";
 import { SkillService } from "@/server/services/skill-service";
 import { type AppType, createApp } from "./app";
@@ -62,10 +67,14 @@ function s3ConfigFromEnv(env: BootstrapEnv): R2S3Config | undefined {
 }
 
 /** D1・R2 の束縛からスキル API の service を組み立てる。束縛が無ければ undefined。 */
-export function skillServiceFromEnv(env: BootstrapEnv): SkillService | undefined {
+export function skillServiceFromEnv(
+  env: BootstrapEnv,
+  permissions?: PermissionService
+): SkillService | undefined {
   if (!env.DB || !env.SKILLS) return undefined;
   const db = createSkillDb(env.DB);
   return new SkillService({
+    permissions,
     skills: new SkillRepository(db),
     versions: new SkillVersionRepository(db),
     files: new SkillFileRepository(db),
@@ -76,14 +85,18 @@ export function skillServiceFromEnv(env: BootstrapEnv): SkillService | undefined
 }
 
 /** D1・R2 の束縛から公開・掃除の service を組み立てる。束縛が無ければ undefined。 */
-export function publishServiceFromEnv(env: BootstrapEnv): PublishService | undefined {
-  if (!env.DB || !env.SKILLS) return undefined;
+export function publishServiceFromEnv(
+  env: BootstrapEnv,
+  permissions: PermissionService | undefined = permissionServiceFromEnv(env)
+): PublishService | undefined {
+  if (!env.DB || !env.SKILLS || !permissions) return undefined;
   const db = createSkillDb(env.DB);
   return new PublishService({
     skills: new SkillRepository(db),
     versions: new SkillVersionRepository(db),
     files: new SkillFileRepository(db),
     uploads: new UploadRepository(db),
+    permissions,
     bucket: env.SKILLS,
     s3: s3ConfigFromEnv(env)
   });
@@ -119,24 +132,71 @@ export function oauthServiceFromEnv(env: BootstrapEnv): OauthService | undefined
 
 /** OWNER_EMAILS を、小文字にそろえた重複なしの一覧にする。空なら誰も入れない。 */
 export function ownerEmailsFromEnv(env: BootstrapEnv): string[] {
-  const emails = (env.OWNER_EMAILS ?? "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter((email) => email.length > 0);
-  return [...new Set(emails)];
+  return parseOwnerEmails(env.OWNER_EMAILS);
+}
+
+/** DB から権限の service を組み立てる。 */
+export function permissionServiceFromDb(
+  db: SkillDb,
+  ownerEmails: readonly string[]
+): PermissionService {
+  return new PermissionService({
+    directories: new DirectoryRepository(db),
+    shares: new DirectoryShareRepository(db),
+    members: new MemberRepository(db),
+    ownerEmails
+  });
+}
+
+/** DB の束縛から権限の service を組み立てる。DB が無ければ undefined。 */
+export function permissionServiceFromEnv(env: BootstrapEnv): PermissionService | undefined {
+  if (!env.DB) return undefined;
+  return permissionServiceFromDb(createSkillDb(env.DB), ownerEmailsFromEnv(env));
+}
+
+/** DB からディレクトリの service を組み立てる。 */
+export function directoryServiceFromDb(
+  db: SkillDb,
+  permissions: PermissionService
+): DirectoryService {
+  return new DirectoryService({
+    directories: new DirectoryRepository(db),
+    shares: new DirectoryShareRepository(db),
+    skills: new SkillRepository(db),
+    members: new MemberRepository(db),
+    permissions
+  });
+}
+
+/** DB の束縛からディレクトリの service を組み立てる。権限の service が無ければ undefined。 */
+export function directoryServiceFromEnv(
+  env: BootstrapEnv,
+  permissions: PermissionService | undefined
+): DirectoryService | undefined {
+  if (!env.DB || !permissions) return undefined;
+  return directoryServiceFromDb(createSkillDb(env.DB), permissions);
+}
+
+/** DB からメンバーの service を組み立てる。 */
+export function memberServiceFromDb(
+  db: SkillDb,
+  ownerEmails: readonly string[],
+  appUrl?: string
+): MemberService {
+  return new MemberService({
+    members: new MemberRepository(db),
+    inviteLinks: new InviteLinkRepository(db),
+    directoryShares: new DirectoryShareRepository(db),
+    grants: new OauthGrantRepository(db),
+    ownerEmails,
+    appUrl
+  });
 }
 
 /** DB の束縛からメンバーの service を組み立てる。DB が無ければ undefined。 */
 export function memberServiceFromEnv(env: BootstrapEnv): MemberService | undefined {
   if (!env.DB) return undefined;
-  const db = createSkillDb(env.DB);
-  return new MemberService({
-    members: new MemberRepository(db),
-    inviteLinks: new InviteLinkRepository(db),
-    grants: new OauthGrantRepository(db),
-    ownerEmails: ownerEmailsFromEnv(env),
-    appUrl: appUrlFromEnv(env)
-  });
+  return memberServiceFromDb(createSkillDb(env.DB), ownerEmailsFromEnv(env), appUrlFromEnv(env));
 }
 
 /** スキルと OAuth が揃ったときだけ、MCP の service を組み立てる。 */
@@ -144,10 +204,18 @@ export function mcpServiceFromEnv(
   oauth: OauthService | undefined,
   skills: SkillService | undefined,
   publish: PublishService | undefined,
-  isMember: (email: string) => Promise<boolean>
+  isMember: (email: string) => Promise<boolean>,
+  directories?: DirectoryService
 ): McpService | undefined {
   if (!oauth || !skills) return undefined;
-  return new McpService({ oauth, skills, install: skills, publish, isMember });
+  return new McpService({
+    oauth,
+    skills,
+    install: skills,
+    publish,
+    isMember,
+    ...(directories === undefined ? {} : { directories })
+  });
 }
 
 /** 依存を組み立てて Hono アプリを返す。束縛はリクエストごとに渡る。 */
@@ -159,9 +227,11 @@ export function bootstrap(
     console.error(message, context);
   // ASSETS は entry/worker.ts が直接使う。ここではアプリの組み立てだけを行う。
   void env.ASSETS;
-  const skillService = skillServiceFromEnv(env);
+  const permissions = permissionServiceFromEnv(env);
+  const skillService = skillServiceFromEnv(env, permissions);
   const oauthService = oauthServiceFromEnv(env);
-  const publishService = publishServiceFromEnv(env);
+  const publishService = publishServiceFromEnv(env, permissions);
+  const directoryService = directoryServiceFromEnv(env, permissions);
   const memberService = memberServiceFromEnv(env);
   const isMember = memberService
     ? (email: string) => memberService.isMember(email)
@@ -171,8 +241,10 @@ export function bootstrap(
     skillService,
     accessVerifier: accessVerifierFromEnv(env),
     oauth: oauthService,
-    mcp: mcpServiceFromEnv(oauthService, skillService, publishService, isMember),
+    mcp: mcpServiceFromEnv(oauthService, skillService, publishService, isMember, directoryService),
     isMember,
+    getMemberRole: permissions ? (email) => permissions.getMemberRole(email) : async () => null,
+    directoryService,
     memberService,
     appUrl: appUrlFromEnv(env)
   });

@@ -117,7 +117,7 @@ describe("メンバーでない人の入口", () => {
     }).request("/api/me", { headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" } });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ email: "member@example.com", isMember: false });
+    expect(await res.json()).toEqual({ email: "member@example.com", isMember: false, role: null });
   });
 
   it("招待の引き換えは POST だけを除外し、DELETE は 403 にする", async () => {

@@ -17,7 +17,10 @@ const validSummary: SkillSummary = {
   updatedAt: "2026-11-11T10:00:00.000Z",
   author: "member@example.com",
   sizeBytes: 12345,
-  claudeCodeOnly: false
+  claudeCodeOnly: false,
+  directoryId: "dir_default_shared",
+  directoryPath: "チーム共有",
+  directoryRole: "viewer"
 };
 
 describe("skillNameSchema", () => {
@@ -131,5 +134,23 @@ describe("skillDetailResponseSchema", () => {
         ]
       }).success
     ).toBe(true);
+  });
+});
+
+describe("skillSummarySchema のディレクトリ情報", () => {
+  it("directoryId・directoryPath・directoryRole を持つ", () => {
+    expect(skillSummarySchema.safeParse(validSummary).success).toBe(true);
+  });
+
+  it("directoryId が空、directoryRole が不明なら弾く", () => {
+    expect(skillSummarySchema.safeParse({ ...validSummary, directoryId: "" }).success).toBe(false);
+    expect(skillSummarySchema.safeParse({ ...validSummary, directoryRole: "x" }).success).toBe(
+      false
+    );
+  });
+
+  it("directoryId が無ければ弾く", () => {
+    const { directoryId: _omit, ...rest } = validSummary;
+    expect(skillSummarySchema.safeParse(rest).success).toBe(false);
   });
 });

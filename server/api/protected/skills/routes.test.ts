@@ -5,7 +5,7 @@ import * as skills from "@/server/api/protected/skills/handlers/skills";
 import { skillRoutes } from "@/server/api/protected/skills/routes";
 
 describe("skillRoutes", () => {
-  test("API 表の 4 本がハンドラを指す", () => {
+  test("API 表の 5 本がハンドラを指す", () => {
     const routes = skillRoutes.routes.map(({ method, path, handler }) => ({
       method,
       path,
@@ -15,6 +15,7 @@ describe("skillRoutes", () => {
     expect(routes).toEqual([
       ...skills.index.map((handler) => ({ method: "GET", path: "/skills", handler })),
       ...skills.show.map((handler) => ({ method: "GET", path: "/skills/:skillName", handler })),
+      ...skills.update.map((handler) => ({ method: "PATCH", path: "/skills/:skillName", handler })),
       ...skillVersionFiles.index.map((handler) => ({
         method: "GET",
         path: "/skills/:skillName/versions/:version/files",

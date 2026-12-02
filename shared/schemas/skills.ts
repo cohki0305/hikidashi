@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { directoryRoleSchema } from "./directories";
 
 /** スキルの識別子。英小文字・数字・ハイフンで、1〜64 文字（設計書 §5.1）。 */
 export const skillNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
@@ -12,7 +13,10 @@ export const skillSummarySchema = z.object({
   updatedAt: z.iso.datetime(),
   author: z.email(),
   sizeBytes: z.number().int().nonnegative(),
-  claudeCodeOnly: z.boolean()
+  claudeCodeOnly: z.boolean(),
+  directoryId: z.string().min(1),
+  directoryPath: z.string(),
+  directoryRole: directoryRoleSchema
 });
 export type SkillSummary = z.infer<typeof skillSummarySchema>;
 

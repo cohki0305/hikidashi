@@ -27,4 +27,19 @@ describe("useSkills", () => {
     await waitFor(() => expect(result.current.data?.ok).toBe(true));
     expect(urls[0]).toBe(`/api/skills?query=${encodeURIComponent("議事")}`);
   });
+
+  test("フォルダを指定すると directoryId つきで取る", async () => {
+    const urls: string[] = [];
+    setDefaultFetch((async (input: unknown) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ skills: mockSkills }));
+    }) as unknown as typeof fetch);
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useSkills("", "dir-1"), { wrapper });
+    await waitFor(() => expect(result.current.data?.ok).toBe(true));
+    expect(urls[0]).toBe("/api/skills?query=&directoryId=dir-1");
+  });
 });

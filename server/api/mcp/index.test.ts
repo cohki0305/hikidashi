@@ -24,7 +24,10 @@ const summary: SkillSummary = {
   updatedAt: "2026-10-20T00:00:00.000Z",
   author: "hanako@example.test",
   sizeBytes: 120,
-  claudeCodeOnly: false
+  claudeCodeOnly: false,
+  directoryId: "dir-1",
+  directoryPath: "全体",
+  directoryRole: "viewer"
 };
 
 const detail: SkillDetailResponse = {
@@ -44,11 +47,11 @@ const detail: SkillDetailResponse = {
 };
 
 const skills = {
-  list: async () => ok([summary]),
-  show: async () => ok(detail),
-  latestByNames: async () =>
+  listForMember: async () => ok([summary]),
+  showForMember: async () => ok(detail),
+  latestByNamesForMember: async () =>
     ok([{ name: summary.name, latestVersion: summary.latestVersion, fingerprint: "fp-latest" }])
-} as Pick<SkillService, "list" | "show" | "latestByNames">;
+} as Pick<SkillService, "listForMember" | "showForMember" | "latestByNamesForMember">;
 
 function build(
   options: { mcp?: McpServicePort; appUrl?: string } = {}
@@ -166,11 +169,12 @@ describe("JSON-RPC の往復", () => {
     });
   });
 
-  test("tools/list は 5 つのツールを入力の形つきで返す", async () => {
+  test("tools/list は 6 つのツールを入力の形つきで返す", async () => {
     const res = await rpc(build(), { jsonrpc: "2.0", id: 2, method: "tools/list" }, LIVE);
     const body = await json(res);
     const tools = (body.result as { tools: { name: string; inputSchema: unknown }[] }).tools;
     expect(tools.map((tool) => tool.name)).toEqual([
+      "list_directories",
       "list_skills",
       "check_skill_updates",
       "install_skill",
@@ -201,7 +205,9 @@ describe("JSON-RPC の往復", () => {
           description: "請求書を入力する手順",
           latestVersion: 2,
           updatedAt: "2026-10-20T00:00:00.000Z",
-          claudeCodeOnly: false
+          claudeCodeOnly: false,
+          directoryId: "dir-1",
+          directoryPath: "全体"
         }
       ]
     });

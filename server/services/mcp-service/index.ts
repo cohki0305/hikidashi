@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  type DirectoryCatalog,
   type InstallPort,
   type JsonRpcHandlers,
   type McpTool,
@@ -19,6 +20,8 @@ export type McpServiceDeps = {
   oauth: Pick<OAuthService, "authenticate">;
   /** スキルの一覧と詳細。 */
   skills: SkillCatalog;
+  /** 見られるフォルダの一覧。 */
+  directories?: DirectoryCatalog;
   /** スキルを手元に入れるための口。 */
   install?: InstallPort;
   /** スキルを公開するための口。 */
@@ -77,8 +80,9 @@ export class McpService {
       email: ctx.email,
       skills: this.deps.skills,
       install: this.deps.install ?? {
-        installInfo: async () => upstream(MISSING_CONFIG_MESSAGE, { missingConfig: true })
+        installInfoForMember: async () => upstream(MISSING_CONFIG_MESSAGE, { missingConfig: true })
       },
+      ...(this.deps.directories === undefined ? {} : { directories: this.deps.directories }),
       ...(this.deps.publish === undefined ? {} : { publish: this.deps.publish })
     };
     const result = await tool.call(callContext, parsed.data);

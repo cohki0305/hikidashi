@@ -31,7 +31,7 @@ export const installSkillTool: McpTool<InstallSkillInput> = {
     "チームのスキルを手元に入れるための、10 分だけ使えるダウンロード URL を返します。返ってきた steps の手順に従ってください。手元に同じスキルがあるときは、入れ直してよいか利用者に確かめてから置き換えてください。",
   input: installSkillInputSchema,
   async call(ctx, input) {
-    const result = await ctx.install.installInfo(input.name, input.version);
+    const result = await ctx.install.installInfoForMember(ctx.email, input.name, input.version);
     if (!result.ok) return toMissingConfig(result) ?? result;
 
     const info = result.value;

@@ -1,0 +1,1 @@
+CREATE TRIGGER `uploads_expire_on_directory_delete` BEFORE DELETE ON `directories` FOR EACH ROW BEGIN UPDATE `uploads` SET `status` = 'expired' WHERE `target_directory_id` = OLD.`id` AND `status` = 'pending'; END;

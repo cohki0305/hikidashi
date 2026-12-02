@@ -1,17 +1,14 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { failure } from "@/server/lib/http";
-import { notFound, type Result } from "@/server/lib/result";
-import type { InstallInfo } from "@/shared/schemas/mcp";
-import type { SkillDetailResponse, SkillSummary } from "@/shared/schemas/skills";
+import { invalid, notFound } from "@/server/lib/result";
+import type { SkillService } from "@/server/services/skill-service";
 
-/** API が使うスキル service の口。実体は bootstrap が組み立てて注入する。 */
-export type SkillServicePort = {
-  list(query: string): Promise<Result<SkillSummary[]>>;
-  show(name: string): Promise<Result<SkillDetailResponse>>;
-  preview(name: string, version: number, path: string): Promise<Result<string>>;
-  installInfo(name: string, version?: number): Promise<Result<InstallInfo>>;
-};
+/** API が使うスキル service の口。実体は bootstrap が組み立てて注入する。すべて呼んだ人のメールで権限を確かめる。 */
+export type SkillServicePort = Pick<
+  SkillService,
+  "listForMember" | "showForMember" | "previewForMember" | "installInfoForMember" | "moveDirectory"
+>;
 
 export type SkillsEnv = { Variables: { skillService: SkillServicePort } };
 
@@ -22,6 +19,12 @@ export function provideSkillService(service?: SkillServicePort) {
     c.set("skillService", service);
     await next();
   });
+}
+
+/** 本文の検証失敗を 400 に写す。 */
+export function invalidOnBadBody(result: { success: boolean }, c: Context) {
+  if (result.success) return;
+  return failure(c, invalid("入力が正しくありません"));
 }
 
 /** zValidator の検証失敗を 404 に写す（存在しない資源として扱う）。 */

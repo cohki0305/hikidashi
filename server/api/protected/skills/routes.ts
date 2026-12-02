@@ -10,5 +10,6 @@ export const skillRoutes = factory
   .createApp()
   .get("/skills", ...skills.index)
   .get("/skills/:skillName", ...skills.show)
+  .patch("/skills/:skillName", ...skills.update)
   .get("/skills/:skillName/versions/:version/files", ...skillVersionFiles.index)
   .get("/skills/:skillName/versions/:version/download", ...skillVersionDownloads.index);

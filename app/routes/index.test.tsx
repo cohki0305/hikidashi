@@ -6,6 +6,7 @@ import { mockSkills } from "@/app/dev-mocks/data";
 import { mockFetch } from "@/app/dev-mocks/fetch";
 import { setDefaultFetch } from "@/app/lib/api";
 import { createQueryClient } from "@/app/lib/browser/query-client";
+import type { DirectoryItem } from "@/shared/schemas/directories";
 
 const actualRouter = { ...(await import("@tanstack/react-router")) };
 
@@ -36,13 +37,12 @@ function renderPage(fetchImpl: typeof fetch = mockFetch) {
 }
 
 describe("スキル一覧", () => {
-  test("見出しと説明と 7 件の行が出る", async () => {
+  test("見出しと 7 件の行が出て、公開の案内文は出ない", async () => {
     renderPage();
-    expect(screen.getByRole("heading", { name: "チームのスキル" })).toBeTruthy();
-    expect(
-      screen.getByText("追加するときは、Claude に「このスキルをチームに公開して」と頼みます。")
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "すべてのスキル" })).toBeTruthy();
+    expect(screen.queryByText(/このスキルをチームに公開して/)).toBeNull();
     await waitFor(() => expect(screen.getAllByRole("link", { name: /第\d+版/ }).length).toBe(7));
+    expect(document.querySelectorAll("a.skill-row").length).toBe(7);
     expect(mockSkills.length).toBe(7);
     expect(screen.getByText("7 件")).toBeTruthy();
   });
@@ -85,7 +85,7 @@ describe("スキル一覧", () => {
 
   test("検索のたびには問い合わせない", async () => {
     const urls: string[] = [];
-    setDefaultFetch(((input: unknown, init?: RequestInit) => {
+    setDefaultFetch(((input: RequestInfo | URL, init?: RequestInit) => {
       urls.push(String(input));
       return mockFetch(input as string, init);
     }) as unknown as typeof fetch);
@@ -101,3 +101,268 @@ describe("スキル一覧", () => {
     expect(urls.filter((u) => u.startsWith("/api/skills")).length).toBe(before);
   });
 });
+
+function dir(over: Partial<DirectoryItem> & { id: string; name: string }): DirectoryItem {
+  return {
+    description: "",
+    parentId: null,
+    depth: 0,
+    isDefault: false,
+    path: over.name,
+    role: "viewer",
+    skillCount: 1,
+    ...over
+  };
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+type Calls = { method: string; url: string; body?: unknown }[];
+
+function dirFetch(directories: DirectoryItem[], role: "admin" | "member", calls: Calls) {
+  let shares = { direct: [] as unknown[], inherited: [] as unknown[] };
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url === "/api/me") return json({ email: "a@example.com", isMember: true, role });
+    if (url === "/api/directories" && method === "GET") return json({ directories });
+    if (url.startsWith("/api/skills")) {
+      const id = new URL(url, "http://x").searchParams.get("directoryId");
+      const skills = id ? mockSkills.slice(0, 2) : mockSkills;
+      return json({ skills });
+    }
+    if (url === "/api/members") return mockFetch(url, init);
+    if (url.endsWith("/shares") && method === "GET") return json(shares);
+    if (url.endsWith("/shares") && method === "POST") {
+      shares = {
+        direct: [
+          {
+            id: "s1",
+            directoryId: "d1",
+            principalType: "all_members",
+            principalId: "*",
+            role: "viewer",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z"
+          }
+        ],
+        inherited: []
+      };
+      return json({}, 201);
+    }
+    return json({ error: "not_found" }, 404);
+  }) as unknown as typeof fetch;
+}
+
+describe("フォルダツリーと共有", () => {
+  test("フォルダを選ぶとそのフォルダで絞った一覧になり、?dir= の通知が出る", async () => {
+    const calls: Calls = [];
+    const picked: (string | null)[] = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業" })], "member", calls));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IndexPage onDirectoryChange={(id) => picked.push(id)} />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /第\d+版/ }).length).toBe(7));
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /第\d+版/ }).length).toBe(2));
+    expect(picked).toEqual(["d1"]);
+    expect(calls.some((c) => c.url.includes("directoryId=d1"))).toBe(true);
+  });
+
+  test("directoryId で渡したフォルダが最初から選ばれる", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業" })], "member", calls));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IndexPage directoryId="d1" />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /第\d+版/ }).length).toBe(2));
+  });
+
+  test("manager は共有ダイアログでチーム全体を設定でき、一覧が取り直される", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業", role: "manager" })], "member", calls));
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "共有" }));
+    fireEvent.click(await screen.findByRole("button", { name: "チーム全体の公開範囲" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /見るだけ/ }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" &&
+            c.url === "/api/directories/d1/shares" &&
+            JSON.stringify(c.body) ===
+              JSON.stringify({ principalType: "all_members", principalId: "*", role: "viewer" })
+        )
+      ).toBe(true)
+    );
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === "GET" && c.url === "/api/directories/d1/shares").length
+      ).toBeGreaterThanOrEqual(2)
+    );
+  });
+
+  test("共有設定の読み込み中でもダイアログが開き、閉じられる", async () => {
+    const calls: Calls = [];
+    const inner = dirFetch([dir({ id: "d1", name: "営業", role: "manager" })], "member", calls);
+    setDefaultFetch(((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/shares") && (init?.method ?? "GET") === "GET") {
+        return new Promise<Response>(() => {});
+      }
+      return inner(input, init);
+    }) as unknown as typeof fetch);
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "共有" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("共有設定を読み込んでいます…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test.each([
+    [500, "読み込みに失敗しました"],
+    [403, "共有を見る権限がありません"]
+  ])(
+    "共有設定の取得が %d で失敗してもダイアログにエラーが出て閉じられる",
+    async (status, message) => {
+      const calls: Calls = [];
+      const inner = dirFetch([dir({ id: "d1", name: "営業", role: "manager" })], "member", calls);
+      setDefaultFetch(((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith("/shares") && (init?.method ?? "GET") === "GET") {
+          return Promise.resolve(json({ error: "共有を見る権限がありません" }, status));
+        }
+        return inner(input, init);
+      }) as unknown as typeof fetch);
+      renderWith(calls);
+      fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "共有" }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(message);
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+  );
+
+  test("viewer には共有・作成・名前変更・削除の操作が出ない", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業", role: "viewer" })], "member", calls));
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    await screen.findByText("あなたは見るだけです");
+    for (const name of ["共有", "ほかの操作", "新しいフォルダを作る"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  test("admin にはルートフォルダを作るボタンが出て、重複名の理由が表示される", async () => {
+    const calls: Calls = [];
+    const base = dirFetch([dir({ id: "d1", name: "営業" })], "admin", calls);
+    setDefaultFetch(((input: unknown, init?: RequestInit) =>
+      String(input) === "/api/directories" && init?.method === "POST"
+        ? Promise.resolve(json({ error: "同じ名前のフォルダがあります" }, 409))
+        : base(input as string, init)) as unknown as typeof fetch);
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: "新しいフォルダを作る" }));
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "営業" } });
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "同じ名前のフォルダがあります"
+    );
+  });
+
+  test("manager には見出しにアバターの行と共有・メニューが出る", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業", role: "manager" })], "member", calls));
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    expect(await screen.findByText(/人が使えます/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ほかの操作" })).toBeTruthy();
+    expect(screen.getByText(/左のフォルダから開けます/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "共有" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  test("viewer では共有・メニューが出ず、共有の一覧も取りに行かない", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業", role: "viewer" })], "member", calls));
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    await screen.findByText("あなたは見るだけです");
+    expect(screen.queryByRole("button", { name: "共有" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "ほかの操作" })).toBeNull();
+    expect(calls.some((c) => c.url.endsWith("/shares"))).toBe(false);
+  });
+
+  test("member には「+」が出ない", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業" })], "member", calls));
+    renderWith(calls);
+    await screen.findByRole("button", { name: /営業/ });
+    expect(screen.queryByRole("button", { name: /新しいフォルダ/ })).toBeNull();
+  });
+
+  test("フォルダ切替ボタンからシートを開いて選べる", async () => {
+    const calls: Calls = [];
+    const picked: (string | null)[] = [];
+    setDefaultFetch(dirFetch([dir({ id: "d1", name: "営業" })], "member", calls));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IndexPage onDirectoryChange={(id) => picked.push(id)} />
+      </QueryClientProvider>
+    );
+    await screen.findByRole("button", { name: /営業/ });
+    const sw = document.querySelector("button.index-folder-switch") as HTMLButtonElement;
+    expect(sw.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(sw);
+    const sheet = await screen.findByRole("dialog");
+    const item = Array.from(sheet.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("営業")
+    ) as HTMLButtonElement;
+    fireEvent.click(item);
+    expect(picked).toEqual(["d1"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("モーダルを開いたまま別フォルダを選ぶとモーダルが閉じる", async () => {
+    const calls: Calls = [];
+    setDefaultFetch(
+      dirFetch(
+        [
+          dir({ id: "a", name: "営業", role: "manager" }),
+          dir({ id: "b", name: "全体", isDefault: true, role: "viewer" })
+        ],
+        "member",
+        calls
+      )
+    );
+    renderWith(calls);
+    fireEvent.click(await screen.findByRole("button", { name: /営業/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "ほかの操作" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "名前を変える" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /全体/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+function renderWith(_calls: Calls) {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <IndexPage />
+    </QueryClientProvider>
+  );
+}

@@ -1,7 +1,8 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { SkillDb } from "@/server/db";
 import { members } from "@/server/db/schema";
 import { ok, type Result, upstream } from "@/server/lib/result";
+import type { MemberRole } from "@/shared/schemas/members";
 
 /** members テーブルの 1 行。 */
 export type Member = typeof members.$inferSelect;
@@ -73,13 +74,43 @@ export class MemberRepository {
             joinedAt: input.joinedAt,
             inviteLinkId: input.inviteLinkId,
             removedAt: null,
-            removedBy: null
+            removedBy: null,
+            role: "member"
           }
         })
         .run();
       return ok(undefined);
     } catch {
       return upstream("メンバーの参加を記録できませんでした");
+    }
+  }
+
+  /** 外していないメンバーのロールを変える。実際に更新できたら true。 */
+  async updateRole(email: string, role: MemberRole): Promise<Result<boolean>> {
+    try {
+      const rows = await this.db
+        .update(members)
+        .set({ role })
+        .where(and(eq(members.email, normalizeEmail(email)), isNull(members.removedAt)))
+        .returning({ email: members.email })
+        .all();
+      return ok(rows.length > 0);
+    } catch {
+      return upstream("ロールを変えられませんでした");
+    }
+  }
+
+  /** 外していない管理者の人数。 */
+  async countActiveAdmins(): Promise<Result<number>> {
+    try {
+      const row = await this.db
+        .select({ count: sql<number>`count(*)` })
+        .from(members)
+        .where(and(eq(members.role, "admin"), isNull(members.removedAt)))
+        .get();
+      return ok(Number(row?.count ?? 0));
+    } catch {
+      return upstream("管理者の人数を読めませんでした");
     }
   }
 

@@ -1,11 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { SkillDb } from "@/server/db";
-import { inviteLinks, members, oauthClients, oauthGrants } from "@/server/db/schema";
+import {
+  directories,
+  directoryShares,
+  inviteLinks,
+  members,
+  oauthClients,
+  oauthGrants
+} from "@/server/db/schema";
 import { hashToken } from "@/server/lib/oauth/token";
+import { ok, upstream } from "@/server/lib/result";
+import { DirectoryRepository } from "@/server/repositories/directory-repository";
+import { DirectoryShareRepository } from "@/server/repositories/directory-share-repository";
 import { InviteLinkRepository } from "@/server/repositories/invite-link-repository";
 import { MemberRepository } from "@/server/repositories/member-repository";
 import { OauthGrantRepository } from "@/server/repositories/oauth-grant-repository";
+import { SkillRepository } from "@/server/repositories/skill-repository";
+import { DirectoryService } from "@/server/services/directory-service";
+import { PermissionService } from "@/server/services/permission-service";
 import { createTestDb, type TestDb } from "@/tests/helpers/test-db";
 import { MemberService } from "./index";
 
@@ -33,6 +46,7 @@ function setup(options: { ownerEmails?: string[] } = {}): {
     members: new MemberRepository(testDb.db),
     inviteLinks: new InviteLinkRepository(testDb.db),
     grants: new OauthGrantRepository(testDb.db),
+    directoryShares: new DirectoryShareRepository(testDb.db),
     ownerEmails: options.ownerEmails ?? [OWNER],
     now: () => clock,
     randomKey: () => `hkd_iv_test${String(++serial).padStart(3, "0")}`,
@@ -99,6 +113,57 @@ async function joinedMember(service: MemberService, email: string): Promise<stri
   const redeemed = await service.redeem(email, keyOf(invite.url));
   if (!redeemed.ok) throw new Error(redeemed.message);
   return invite.id;
+}
+
+async function joinedAdmin(service: MemberService, email: string) {
+  await joinedMember(service, email);
+  const promoted = await service.updateRole(OWNER, email, "admin");
+  if (!promoted.ok) throw new Error(promoted.message);
+}
+
+async function seedShare(db: SkillDb, directoryId: string, principalType: string, id: string) {
+  const at = NOW.toISOString();
+  await db
+    .insert(directories)
+    .values({
+      id: directoryId,
+      name: `架空フォルダ ${directoryId}`,
+      parentId: null,
+      depth: 0,
+      createdBy: OWNER,
+      createdAt: at,
+      updatedAt: at
+    })
+    .onConflictDoNothing()
+    .run();
+  await db
+    .insert(directoryShares)
+    .values({
+      id,
+      directoryId,
+      principalType,
+      principalId: principalType === "member" ? "hanako@example.test" : "*",
+      role: "viewer",
+      createdBy: OWNER,
+      createdAt: at,
+      updatedAt: at
+    })
+    .run();
+}
+
+async function seedAdmin(db: SkillDb, email: string) {
+  await db
+    .insert(members)
+    .values({ email, joinedAt: NOW.toISOString(), inviteLinkId: null, role: "admin" })
+    .run();
+}
+
+async function memberShares(db: SkillDb) {
+  return await db
+    .select()
+    .from(directoryShares)
+    .where(eq(directoryShares.principalType, "member"))
+    .all();
 }
 
 async function memberRow(db: SkillDb, email: string) {
@@ -178,11 +243,21 @@ describe("MemberService.createInvite", () => {
     expect(await db.select().from(inviteLinks).all()).toEqual([]);
   });
 
-  test("大文字まじりのメンバーでも作れる", async () => {
+  test("大文字まじりの管理者でも作れる", async () => {
+    const { service } = setup();
+    await joinedAdmin(service, "hanako@example.test");
+
+    expect((await service.createInvite("Hanako@Example.Test")).ok).toBe(true);
+  });
+
+  test("管理者でない一般メンバーは作れない", async () => {
     const { service } = setup();
     await joinedMember(service, "hanako@example.test");
 
-    expect((await service.createInvite("Hanako@Example.Test")).ok).toBe(true);
+    expect(await service.createInvite("hanako@example.test")).toMatchObject({
+      ok: false,
+      kind: "forbidden"
+    });
   });
 });
 
@@ -302,8 +377,8 @@ describe("MemberService.list", () => {
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
     expect(listed.value).toEqual([
-      { email: "hanako@example.test", joinedAt: NOW.toISOString(), isOwner: false },
-      { email: OWNER, joinedAt: NOW.toISOString(), isOwner: true }
+      { email: "hanako@example.test", joinedAt: NOW.toISOString(), isOwner: false, role: "member" },
+      { email: OWNER, joinedAt: NOW.toISOString(), isOwner: true, role: "admin" }
     ]);
   });
 
@@ -325,6 +400,7 @@ describe("MemberService.listInvites", () => {
   test("自分が作った有効なリンクだけを、鍵と url を除いて返す", async () => {
     const { service } = setup();
     const joinInviteId = await joinedMember(service, "hanako@example.test");
+    await service.updateRole(OWNER, "hanako@example.test", "admin");
     await service.revokeInvite(OWNER, joinInviteId);
     const ownerInvite = await createInvite(service);
     const hanakoInvite = await createInvite(service, "hanako@example.test");
@@ -421,6 +497,61 @@ describe("MemberService.remove", () => {
     });
   });
 
+  test("一般メンバーは一覧も招待一覧も見られず、人を外せない", async () => {
+    const { service } = setup();
+    await joinedMember(service, "hanako@example.test");
+    await joinedMember(service, "taro@example.test");
+
+    expect(await service.listInvites("hanako@example.test")).toMatchObject({ kind: "forbidden" });
+    expect(await service.remove("hanako@example.test", "taro@example.test")).toMatchObject({
+      ok: false,
+      kind: "forbidden"
+    });
+    expect(await service.isMember("taro@example.test")).toBe(true);
+  });
+
+  test("外すと同じ batch で本人宛の共有だけが消え、全メンバー宛は残る", async () => {
+    const { db, service } = setup();
+    await joinedMember(service, "hanako@example.test");
+    await seedShare(db, "dir-1", "member", "share-1");
+    await seedShare(db, "dir-2", "all_members", "share-2");
+
+    expect(await service.remove(OWNER, "hanako@example.test")).toEqual({
+      ok: true,
+      value: undefined
+    });
+
+    const left = await db.select().from(directoryShares).all();
+    expect(left.map((row) => row.id).sort()).toEqual(["share-2", "share_default_all_members"]);
+  });
+
+  test("外す batch が失敗したら共有も残る", async () => {
+    const { db, service } = setup();
+    await joinedMember(service, "hanako@example.test");
+    await seedShare(db, "dir-1", "member", "share-1");
+    failBatch(db);
+
+    expect(await service.remove(OWNER, "hanako@example.test")).toMatchObject({ kind: "upstream" });
+    expect(await memberShares(db)).toHaveLength(1);
+  });
+
+  test("オーナーが居ないとき、最後の 1 名の管理者は外せないが 2 名なら外せる", async () => {
+    const { db, service } = setup({ ownerEmails: [] });
+    await seedAdmin(db, "admin1@example.test");
+    await seedAdmin(db, "admin2@example.test");
+
+    expect(await service.remove("admin1@example.test", "admin2@example.test")).toEqual({
+      ok: true,
+      value: undefined
+    });
+    await seedAdmin(db, "admin3@example.test");
+    await service.remove("admin1@example.test", "admin3@example.test");
+    expect(await service.remove("admin1@example.test", "admin1@example.test")).toMatchObject({
+      kind: "forbidden"
+    });
+    expect(await service.isAdmin("admin1@example.test")).toBe(true);
+  });
+
   test("メンバーでない人は人を外せない", async () => {
     const { service } = setup();
     await joinedMember(service, "hanako@example.test");
@@ -434,7 +565,7 @@ describe("MemberService.remove", () => {
 
   test("外された人が自分で作ったリンクで戻れない", async () => {
     const { db, service } = setup();
-    await joinedMember(service, "hanako@example.test");
+    await joinedAdmin(service, "hanako@example.test");
     const ownInvite = await createInvite(service, "hanako@example.test");
 
     await service.remove(OWNER, "hanako@example.test");
@@ -472,9 +603,20 @@ describe("MemberService.revokeInvite", () => {
     while (openDbs.length > 0) openDbs.pop()?.close();
   });
 
-  test("メンバーはリンクを止められる", async () => {
+  test("一般メンバーはリンクを止められない", async () => {
     const { service } = setup();
     await joinedMember(service, "hanako@example.test");
+    const invite = await createInvite(service);
+
+    expect(await service.revokeInvite("hanako@example.test", invite.id)).toMatchObject({
+      ok: false,
+      kind: "forbidden"
+    });
+  });
+
+  test("管理者はリンクを止められる", async () => {
+    const { service } = setup();
+    await joinedAdmin(service, "hanako@example.test");
     const invite = await createInvite(service);
 
     expect(await service.revokeInvite("Hanako@Example.Test", invite.id)).toEqual({
@@ -497,6 +639,242 @@ describe("MemberService.revokeInvite", () => {
     const { service } = setup();
 
     expect(await service.revokeInvite(OWNER, "missing")).toMatchObject({
+      ok: false,
+      kind: "not_found"
+    });
+  });
+});
+
+describe("MemberService.getRole / isAdmin / updateRole", () => {
+  afterEach(() => {
+    while (openDbs.length > 0) openDbs.pop()?.close();
+  });
+
+  test("オーナーは常に admin、一般は member、外した人と知らない人は null", async () => {
+    const { service } = setup();
+    await joinedMember(service, "hanako@example.test");
+
+    expect(await service.getRole("OWNER@example.test")).toBe("admin");
+    expect(await service.getRole("hanako@example.test")).toBe("member");
+    expect(await service.isAdmin("hanako@example.test")).toBe(false);
+    await service.remove(OWNER, "hanako@example.test");
+    expect(await service.getRole("hanako@example.test")).toBeNull();
+    expect(await service.getRole("nobody@example.test")).toBeNull();
+  });
+
+  test("管理者はロールを変えられる", async () => {
+    const { service } = setup();
+    await joinedMember(service, "hanako@example.test");
+
+    expect(await service.updateRole(OWNER, "Hanako@Example.Test", "admin")).toEqual({
+      ok: true,
+      value: undefined
+    });
+    expect(await service.getRole("hanako@example.test")).toBe("admin");
+    expect(
+      await service.updateRole("hanako@example.test", "hanako@example.test", "member")
+    ).toEqual({ ok: true, value: undefined });
+  });
+
+  test("一般メンバーはロールを変えられない", async () => {
+    const { service } = setup();
+    await joinedMember(service, "hanako@example.test");
+    await joinedMember(service, "taro@example.test");
+
+    expect(
+      await service.updateRole("hanako@example.test", "taro@example.test", "admin")
+    ).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(await service.getRole("taro@example.test")).toBe("member");
+  });
+
+  test("オーナーは降格できない", async () => {
+    const { service } = setup();
+    await joinedAdmin(service, "hanako@example.test");
+
+    expect(
+      await service.updateRole("hanako@example.test", "OWNER@example.test", "member")
+    ).toMatchObject({ ok: false, kind: "forbidden" });
+  });
+
+  test("オーナーが居ないとき、最後の管理者は降格できず、2 名なら降格できる", async () => {
+    const { db, service } = setup({ ownerEmails: [] });
+    await seedAdmin(db, "admin1@example.test");
+
+    expect(
+      await service.updateRole("admin1@example.test", "admin1@example.test", "member")
+    ).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(await service.isAdmin("admin1@example.test")).toBe(true);
+
+    await seedAdmin(db, "admin2@example.test");
+    expect(
+      await service.updateRole("admin1@example.test", "admin2@example.test", "member")
+    ).toEqual({
+      ok: true,
+      value: undefined
+    });
+  });
+
+  test("外した人と知らない人は notFound", async () => {
+    const { service } = setup();
+    await joinedMember(service, "hanako@example.test");
+    await service.remove(OWNER, "hanako@example.test");
+
+    expect(await service.updateRole(OWNER, "hanako@example.test", "admin")).toMatchObject({
+      kind: "not_found"
+    });
+    expect(await service.updateRole(OWNER, "nobody@example.test", "admin")).toMatchObject({
+      kind: "not_found"
+    });
+  });
+
+  test("外して再参加しても旧ロールと個別共有は戻らない", async () => {
+    const { db, service } = setup();
+    await joinedAdmin(service, "hanako@example.test");
+    await seedShare(db, "dir-1", "member", "share-1");
+    await service.remove(OWNER, "hanako@example.test");
+    const invite = await createInvite(service);
+    await service.redeem("hanako@example.test", keyOf(invite.url));
+
+    expect(await service.getRole("hanako@example.test")).toBe("member");
+    expect(await memberShares(db)).toEqual([]);
+  });
+});
+
+describe("最後の管理者の境界とオーナー表記のゆれ", () => {
+  afterEach(() => {
+    while (openDbs.length > 0) openDbs.pop()?.close();
+  });
+
+  for (const ownerEmails of [[], ["  "]]) {
+    test(`ownerEmails が ${JSON.stringify(ownerEmails)} のとき、最後の 1 名は降格できず、2 名→1 名の後の残り 1 名も降格できない`, async () => {
+      const { db, service } = setup({ ownerEmails });
+      await seedAdmin(db, "admin1@example.test");
+      await seedAdmin(db, "admin2@example.test");
+
+      expect(
+        await service.updateRole("admin1@example.test", "admin2@example.test", "member")
+      ).toEqual(ok(undefined));
+      const last = await service.updateRole("admin1@example.test", "admin1@example.test", "member");
+      expect(last).toMatchObject({ ok: false, kind: "forbidden" });
+      expect(last.ok ? "" : last.message).toContain("最後の管理者");
+      expect(await service.isAdmin("admin1@example.test")).toBe(true);
+    });
+  }
+
+  for (const [label, count] of [
+    ["管理者が 1 名", ok(1)],
+    ["DB の読み取り失敗", upstream("読めません")]
+  ] as const) {
+    test(`remove は countActiveAdmins が ${label}のとき、最後の管理者として断る（fail closed）`, async () => {
+      const testDb = createTestDb();
+      openDbs.push(testDb);
+      const memberRepo = new MemberRepository(testDb.db);
+      memberRepo.countActiveAdmins = async () => count;
+      const service = new MemberService({
+        members: memberRepo,
+        inviteLinks: new InviteLinkRepository(testDb.db),
+        grants: new OauthGrantRepository(testDb.db),
+        directoryShares: new DirectoryShareRepository(testDb.db),
+        ownerEmails: [],
+        appUrl: APP_URL
+      });
+      await seedAdmin(testDb.db, "admin1@example.test");
+      await seedAdmin(testDb.db, "admin2@example.test");
+
+      const result = await service.remove("admin1@example.test", "admin2@example.test");
+
+      expect(result).toMatchObject({ ok: false, kind: "forbidden" });
+      expect(result.ok ? "" : result.message).toContain("最後の管理者");
+      expect(await service.isMember("admin2@example.test")).toBe(true);
+    });
+  }
+
+  test("前後空白・大文字まじりの ownerEmails でも、オーナーとして一貫して扱う", async () => {
+    const { service } = setup({ ownerEmails: [" Owner@Example.Test "] });
+    await joinedMember(service, "hanako@example.test");
+
+    expect(await service.isMember(OWNER)).toBe(true);
+    expect(await service.getRole("OWNER@example.test")).toBe("admin");
+    expect(await service.isAdmin(OWNER)).toBe(true);
+    expect(await service.remove("hanako@example.test", OWNER)).toMatchObject({ kind: "forbidden" });
+    expect(await service.remove(OWNER, " owner@example.test ")).toMatchObject({
+      kind: "forbidden"
+    });
+    expect(await service.updateRole(OWNER, "Owner@Example.Test", "member")).toMatchObject({
+      kind: "forbidden"
+    });
+  });
+});
+
+describe("退会から再参加までの通し経路", () => {
+  afterEach(() => {
+    while (openDbs.length > 0) openDbs.pop()?.close();
+  });
+
+  test("旧ロールも旧個別共有も、再参加では復活しない", async () => {
+    const HANAKO = "hanako@example.test";
+    const { db, service } = setup();
+    const directoriesRepo = new DirectoryRepository(db);
+    const shares = new DirectoryShareRepository(db);
+    const members = new MemberRepository(db);
+    const permissions = new PermissionService({
+      directories: directoriesRepo,
+      shares,
+      members,
+      ownerEmails: [OWNER]
+    });
+    const directoryService = new DirectoryService({
+      directories: directoriesRepo,
+      shares,
+      skills: new SkillRepository(db),
+      members,
+      permissions
+    });
+
+    await joinedMember(service, HANAKO);
+    expect(await service.updateRole(OWNER, HANAKO, "admin")).toEqual(ok(undefined));
+    const at = NOW.toISOString();
+    await db
+      .insert(directories)
+      .values({
+        id: "dir-secret",
+        name: "非公開",
+        parentId: null,
+        depth: 0,
+        createdBy: OWNER,
+        createdAt: at,
+        updatedAt: at
+      })
+      .run();
+    await db
+      .insert(directoryShares)
+      .values({
+        id: "share-hanako",
+        directoryId: "dir-secret",
+        principalType: "member",
+        principalId: HANAKO,
+        role: "manager",
+        createdBy: OWNER,
+        createdAt: at,
+        updatedAt: at
+      })
+      .run();
+    expect(await permissions.effectiveDirectoryRole(HANAKO, "dir-secret")).toEqual(ok("manager"));
+
+    expect(await service.remove(OWNER, HANAKO)).toEqual(ok(undefined));
+    expect(await permissions.isMember(HANAKO)).toBe(false);
+    expect(await permissions.effectiveDirectoryRole(HANAKO, "dir-secret")).toEqual(ok(null));
+    expect(await permissions.effectiveDirectoryRole(HANAKO, "dir_default_shared")).toEqual(
+      ok(null)
+    );
+
+    const invite = await createInvite(service);
+    expect(await service.redeem(HANAKO, keyOf(invite.url))).toEqual(ok({ joined: true }));
+
+    expect(await service.getRole(HANAKO)).toBe("member");
+    expect(await permissions.isAdmin(HANAKO)).toBe(false);
+    expect(await permissions.effectiveDirectoryRole(HANAKO, "dir-secret")).toEqual(ok(null));
+    expect(await directoryService.listShares(HANAKO, "dir-secret")).toMatchObject({
       ok: false,
       kind: "not_found"
     });

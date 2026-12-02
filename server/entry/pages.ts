@@ -11,10 +11,16 @@ export function isAppPath(pathname: string): boolean {
 }
 
 // 画面のある道。許可の画面は OAuth の頼みを受けて開く。
-const PAGE_PATHS: ReadonlySet<string> = new Set(["/", "/authorize", "/members", "/join"]);
+const PAGE_PATHS: ReadonlySet<string> = new Set([
+  "/",
+  "/authorize",
+  "/members",
+  "/join",
+  "/connect"
+]);
 
 function isPagePath(pathname: string): boolean {
-  return PAGE_PATHS.has(pathname);
+  return PAGE_PATHS.has(pathname) || /^\/skills\/[^/]+$/.test(pathname);
 }
 
 function isHtml(response: Response): boolean {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import {
   createdInviteSchema,
   invitesResponseSchema,
+  MEMBER_ROLES,
+  memberRoleSchema,
   membersResponseSchema,
   redeemInviteRequestSchema,
   redeemInviteResponseSchema
@@ -93,5 +95,30 @@ describe("redeemInviteResponseSchema", () => {
 
   it("joined が無ければ弾く", () => {
     expect(redeemInviteResponseSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("memberRoleSchema", () => {
+  it("admin と member だけ通す", () => {
+    expect([...MEMBER_ROLES]).toEqual(["admin", "member"]);
+    expect(memberRoleSchema.safeParse("admin").success).toBe(true);
+    expect(memberRoleSchema.safeParse("member").success).toBe(true);
+    expect(memberRoleSchema.safeParse("owner").success).toBe(false);
+  });
+});
+
+describe("memberSchema の role", () => {
+  it("role が無ければ member として扱う", () => {
+    const parsed = membersResponseSchema.parse({ members: [MEMBER] });
+    expect(parsed.members[0]?.role).toBe("member");
+  });
+
+  it("admin を通し、不明なロールは弾く", () => {
+    expect(
+      membersResponseSchema.parse({ members: [{ ...MEMBER, role: "admin" }] }).members[0]?.role
+    ).toBe("admin");
+    expect(
+      membersResponseSchema.safeParse({ members: [{ ...MEMBER, role: "boss" }] }).success
+    ).toBe(false);
   });
 });

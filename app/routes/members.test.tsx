@@ -33,7 +33,11 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" }
   });
 
+type Role = "admin" | "member";
+
 type SetupOptions = {
+  role?: Role;
+  roles?: Record<string, Role>;
   members?: () => Promise<Response>;
   invites?: () => Promise<Response>;
 };
@@ -45,31 +49,41 @@ function setup(options: SetupOptions = {}) {
         email: "owner@example.test",
         joinedAt: "2026-11-01T00:00:00.000Z",
         isOwner: true,
-        isMe: false
+        isMe: false,
+        role: (options.roles?.["owner@example.test"] ?? "admin") as Role
       },
       {
         email: "me@example.test",
         joinedAt: "2026-11-02T00:00:00.000Z",
         isOwner: false,
-        isMe: true
+        isMe: true,
+        role: (options.roles?.["me@example.test"] ?? "admin") as Role
       },
       {
         email: "hanako@example.test",
         joinedAt: "2026-11-03T00:00:00.000Z",
         isOwner: false,
-        isMe: false
+        isMe: false,
+        role: (options.roles?.["hanako@example.test"] ?? "member") as Role
       }
     ],
     invites: [
       { id: "iv-1", createdAt: "2026-11-10T00:00:00.000Z", expiresAt: "2026-11-17T00:00:00.000Z" }
     ]
   };
-  const calls: { method: string; path: string }[] = [];
+  const calls: { method: string; path: string; body?: unknown }[] = [];
   const fn = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     const method = init?.method ?? "GET";
-    calls.push({ method, path });
-    if (path === "/api/me") return json({ email: "me@example.test", isMember: true });
+    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (path === "/api/me")
+      return json({ email: "me@example.test", isMember: true, role: options.role ?? "admin" });
+    if (path.startsWith("/api/members/") && method === "PATCH") {
+      const target = decodeURIComponent(path).replace("/api/members/", "");
+      const role = (JSON.parse(String(init?.body)) as { role: Role }).role;
+      state.members = state.members.map((m) => (m.email === target ? { ...m, role } : m));
+      return json({ email: target, role });
+    }
     if (path === "/api/members" && method === "GET")
       return options.members ? options.members() : json({ members: state.members });
     if (path === "/api/invites" && method === "GET")
@@ -104,26 +118,28 @@ function setup(options: SetupOptions = {}) {
   return calls;
 }
 
+async function openMenu(who: string) {
+  const trigger = await screen.findByRole("button", { name: `${who} の操作` });
+  fireEvent.click(trigger);
+  return trigger;
+}
+
 describe("メンバーの画面", () => {
-  test("メンバーと自分が作ったリンクが並ぶ", async () => {
+  test("管理者には人数と招待カードとチームの人が並ぶ", async () => {
     setup();
     await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
-    expect(screen.getByText("owner@example.test")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "自分が作ったリンク" })).toBeTruthy();
+    expect(screen.getByText("3人 ・ うち管理者 2人")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "仲間を招待する" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "チームの人" })).toBeTruthy();
+    expect(screen.getByText("me（あなた）")).toBeTruthy();
+    expect(screen.getByText("ほかに使えるリンク 1 本")).toBeTruthy();
     expect(screen.getByRole("button", { name: "止める" })).toBeTruthy();
   });
 
   test("招待リンクを読み込めなかったら、無いとは書かない", async () => {
     setup({ invites: async () => json({ error: "x" }, 500) });
     await waitFor(() => expect(screen.getByText("読み込めませんでした。")).toBeTruthy());
-    expect(screen.queryByText("自分が作ったリンクはありません。")).toBeNull();
-  });
-
-  test("招待リンクの読み込み中は、無いとは書かない", async () => {
-    setup({ invites: () => new Promise<Response>(() => {}) });
-    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
-    expect(screen.getByText("読み込んでいます…")).toBeTruthy();
-    expect(screen.queryByText("自分が作ったリンクはありません。")).toBeNull();
+    expect(screen.queryByText(/ほかに使えるリンク/)).toBeNull();
   });
 
   test("メンバーの読み込み中は、読み込み中と出す", async () => {
@@ -133,10 +149,11 @@ describe("メンバーの画面", () => {
     expect(screen.queryByText("hanako@example.test")).toBeNull();
   });
 
-  test("最初のメンバーと自分には「外す」が出ない", async () => {
-    setup();
-    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
-    expect(screen.getAllByRole("button", { name: "外す" }).length).toBe(1);
+  test("管理者には招待リンクの取得が呼ばれる", async () => {
+    const calls = setup();
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === "/api/invites" && c.method === "GET")).toBe(true)
+    );
   });
 
   test("リンクを作ると読み取り専用の欄に出て、コピーできる", async () => {
@@ -147,25 +164,41 @@ describe("メンバーの画面", () => {
     const input = (await screen.findByLabelText("招待リンク")) as HTMLInputElement;
     expect(input.value).toBe("https://hikidashi.example.test/join?key=hkd_iv_test");
     expect(input.readOnly).toBe(true);
-    expect(
-      screen.getByText("7 日間、何人でも使えます。この画面を離れると、もう一度は表示できません。")
-    ).toBeTruthy();
+    expect(screen.getByText("11月19日まで使えます")).toBeTruthy();
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/invites")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "コピー" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "コピー済み" })).toBeTruthy());
     expect(writeText).toHaveBeenCalledWith("https://hikidashi.example.test/join?key=hkd_iv_test");
   });
 
-  test("止めるとリンクが一覧から消える", async () => {
+  test("新しいリンクにすると、もう一度作成を送る", async () => {
+    const calls = setup();
+    fireEvent.click(await screen.findByRole("button", { name: "招待リンクを作る" }));
+    fireEvent.click(await screen.findByRole("button", { name: "新しいリンクにする" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "POST" && c.path === "/api/invites").length).toBe(2)
+    );
+  });
+
+  test("作ったリンクを止めると、その id を DELETE して欄が消える", async () => {
+    const calls = setup();
+    fireEvent.click(await screen.findByRole("button", { name: "招待リンクを作る" }));
+    fireEvent.click(await screen.findByRole("button", { name: "リンクを止める" }));
+    await waitFor(() => expect(screen.queryByLabelText("招待リンク")).toBeNull());
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/invites/iv-2")).toBe(true);
+  });
+
+  test("ほかのリンクは「止める」で一覧から消える", async () => {
     const calls = setup();
     fireEvent.click(await screen.findByRole("button", { name: "止める" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "止める" })).toBeNull());
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/invites/iv-1")).toBe(true);
   });
 
-  test("外すときは確認を挟み、やめると何も起きない", async () => {
+  test("「…」から「チームから外す」を選ぶと確認が出て、やめると何も起きない", async () => {
     const calls = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "外す" }));
+    await openMenu("hanako");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "チームから外す" }));
     expect(
       screen.getByText("hanako@example.test を外しますか？ Claude からも使えなくなります。")
     ).toBeTruthy();
@@ -174,14 +207,67 @@ describe("メンバーの画面", () => {
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
-  test("確認で「外す」を押すとメンバーから消える", async () => {
+  test("確認で「外す」を押すと一覧から消える", async () => {
     const calls = setup();
-    fireEvent.click(await screen.findByRole("button", { name: "外す" }));
-    const confirm = screen.getByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: "外す" }));
+    await openMenu("hanako");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "チームから外す" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "外す" }));
     await waitFor(() => expect(screen.queryByText("hanako@example.test")).toBeNull());
     expect(
       calls.some((c) => c.method === "DELETE" && c.path === "/api/members/hanako%40example.test")
     ).toBe(true);
+  });
+
+  test("「管理者にする」でロールを切り替える", async () => {
+    const calls = setup();
+    await openMenu("hanako");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "管理者にする" }));
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "PATCH" &&
+            c.path === "/api/members/hanako%40example.test" &&
+            (c.body as { role: string }).role === "admin"
+        )
+      ).toBe(true)
+    );
+    await openMenu("hanako");
+    expect(await screen.findByRole("menuitem", { name: "メンバーにする" })).toBeTruthy();
+  });
+
+  test("最初のメンバーには「…」が出ない", async () => {
+    setup();
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "owner の操作" })).toBeNull();
+  });
+
+  test("自分には「チームから外す」が出ない", async () => {
+    setup();
+    await openMenu("me");
+    expect(screen.getByRole("menuitem", { name: "メンバーにする" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "チームから外す" })).toBeNull();
+  });
+
+  test("最後の 1 人の管理者には「…」が出ない", async () => {
+    setup({ roles: { "owner@example.test": "member", "me@example.test": "admin" } });
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "me の操作" })).toBeNull();
+    expect(screen.getByRole("button", { name: "hanako の操作" })).toBeTruthy();
+  });
+
+  test("一般メンバーには案内と閲覧専用の一覧だけが出る", async () => {
+    const calls = setup({ role: "member" });
+    await waitFor(() => expect(screen.getByText("hanako@example.test")).toBeTruthy());
+    expect(calls.some((c) => c.path === "/api/invites")).toBe(false);
+    expect(
+      screen.getByText("人を招待したいときは、管理者（owner・me）に頼んでください。")
+    ).toBeTruthy();
+    expect(screen.getByText("3人")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "招待リンクを作る" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "仲間を招待する" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /の操作$/ })).toBeNull();
+    expect(screen.getAllByText("管理者").length).toBeGreaterThan(0);
+    expect(screen.queryByText("メンバー", { selector: "span" })).toBeNull();
   });
 });

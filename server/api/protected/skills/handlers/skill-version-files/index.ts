@@ -16,7 +16,9 @@ export const index = factory.createHandlers(
     const { skillName, version } = c.req.valid("param");
     const { path } = c.req.valid("query");
 
-    const result = await c.get("skillService").preview(skillName, version, path);
+    const result = await c
+      .get("skillService")
+      .previewForMember(c.var.email, skillName, version, path);
     return result.ok ? text(c, result.value) : failure(c, result);
   }
 );

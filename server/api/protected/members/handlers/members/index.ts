@@ -1,9 +1,16 @@
 import { zValidator } from "@hono/zod-validator";
 import { createFactory } from "hono/factory";
-import { type MembersEnv, notFoundOnInvalid } from "@/server/api/protected/members/context";
+import {
+  invalidOnBadBody,
+  type MembersEnv,
+  notFoundOnInvalid
+} from "@/server/api/protected/members/context";
 import { failure, ok } from "@/server/lib/http";
 import type { MembersResponse } from "@/shared/schemas/members";
-import { memberEmailParamsSchema } from "@/shared/schemas/members/request/member";
+import {
+  memberEmailParamsSchema,
+  updateMemberSchema
+} from "@/shared/schemas/members/request/member";
 
 const factory = createFactory<MembersEnv>();
 
@@ -17,6 +24,19 @@ export const index = factory.createHandlers(async (c) => {
   };
   return ok(c, body);
 });
+
+/** メンバーのロールを変える。管理者だけができる。 */
+export const update = factory.createHandlers(
+  zValidator("param", memberEmailParamsSchema, notFoundOnInvalid),
+  zValidator("json", updateMemberSchema, invalidOnBadBody),
+  async (c) => {
+    const result = await c
+      .get("memberService")
+      .updateRole(c.var.email, c.req.valid("param").email, c.req.valid("json").role);
+    if (!result.ok) return failure(c, result);
+    return ok(c, { ok: true });
+  }
+);
 
 /** メンバーを外す。オーナーと自分は外せない。 */
 export const destroy = factory.createHandlers(

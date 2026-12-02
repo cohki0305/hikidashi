@@ -8,5 +8,25 @@
   --color-text-muted: #475569;
   --color-border: #e2e8f0;
   --color-border-input: #cbd5e1;
+  --color-primary-soft: #eff6ff;
+  --color-primary-softer: #dbeafe;
+  --color-subtle: #f1f5f9;
+  --color-divider: #eef2f6;
+  --color-danger: #b3261e;
+  --color-success: #15803d;
+  --color-success-soft: #dcfce7;
+  --color-overlay: rgb(15 23 42 / 45%);
+  --shadow-pop: 0 8px 24px rgb(15 23 42 / 14%);
+  --shadow-dialog: 0 20px 48px rgb(15 23 42 / 24%);
+  --color-avatar-1-bg: #dbeafe;
+  --color-avatar-1-fg: #1e40af;
+  --color-avatar-2-bg: #ffedd5;
+  --color-avatar-2-fg: #9a3412;
+  --color-avatar-3-bg: #e0e7ff;
+  --color-avatar-3-fg: #3730a3;
+  --color-avatar-4-bg: #dcfce7;
+  --color-avatar-4-fg: #166534;
+  --color-avatar-5-bg: #f3e8ff;
+  --color-avatar-5-fg: #6b21a8;
   --font-sans: Inter, "Noto Sans JP", sans-serif;
 }

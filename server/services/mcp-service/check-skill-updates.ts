@@ -16,7 +16,10 @@ export const checkSkillUpdatesTool: McpTool<CheckSkillUpdatesInput> = {
     "手元に入れたスキルに新しい版があるかを確かめます。~/.claude/skills/*/.hikidashi.json の name・version・fingerprint を並べて渡してください。更新があっても勝手に上書きせず、利用者の同意を得てください。",
   input: checkSkillUpdatesInputSchema,
   async call(ctx, input) {
-    const latest = await ctx.skills.latestByNames(input.installed.map((item) => item.name));
+    const latest = await ctx.skills.latestByNamesForMember(
+      ctx.email,
+      input.installed.map((item) => item.name)
+    );
     if (!latest.ok) return latest;
 
     const byName = new Map(latest.value.map((item) => [item.name, item]));

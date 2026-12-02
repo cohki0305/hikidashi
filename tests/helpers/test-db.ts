@@ -19,15 +19,23 @@ type BatchQuery = {
   run?: () => unknown;
 };
 
-/** D1 の batch に合わせ、渡された問い合わせを順に実行して結果を並べて返す。 */
+/** D1 の batch に合わせ、渡された問い合わせを 1 つのトランザクションで順に実行する（途中で失敗したら全部巻き戻す）。 */
 function attachBatch<T extends object>(db: T): T {
   return Object.assign(db, {
     batch: async (queries: readonly BatchQuery[]) => {
+      const sqlite = (db as unknown as { $client: Database }).$client;
       const results: unknown[] = [];
-      for (const query of queries) {
-        const rows =
-          query.config?.returning !== undefined ? await query.all?.() : await query.run?.();
-        results.push(rows);
+      sqlite.exec("BEGIN");
+      try {
+        for (const query of queries) {
+          const rows =
+            query.config?.returning !== undefined ? await query.all?.() : await query.run?.();
+          results.push(rows);
+        }
+        sqlite.exec("COMMIT");
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
       }
       return results;
     }

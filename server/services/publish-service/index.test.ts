@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { SkillDb } from "@/server/db";
-import { skillFiles, skills, skillVersions, uploads } from "@/server/db/schema";
+import {
+  directories,
+  directoryShares,
+  skillFiles,
+  skills,
+  skillVersions,
+  uploads
+} from "@/server/db/schema";
 import type { R2S3Config } from "@/server/lib/r2/presign";
 import { type Result, upstream } from "@/server/lib/result";
+import { DirectoryRepository } from "@/server/repositories/directory-repository";
+import { DirectoryShareRepository } from "@/server/repositories/directory-share-repository";
+import { MemberRepository } from "@/server/repositories/member-repository";
 import { SkillFileRepository } from "@/server/repositories/skill-file-repository";
 import { SkillRepository } from "@/server/repositories/skill-repository";
 import { SkillVersionRepository } from "@/server/repositories/skill-version-repository";
 import { type BatchStatement, UploadRepository } from "@/server/repositories/upload-repository";
+import { PermissionService } from "@/server/services/permission-service";
+import { DEFAULT_DIRECTORY_ID, type DirectoryRole } from "@/shared/schemas/directories";
 import { type MakeZipEntry, makeZip } from "@/tests/helpers/make-zip";
 import { createFakeR2Bucket, type FakeR2Bucket } from "@/tests/helpers/seed-skill";
 import { createTestDb, type TestDb } from "@/tests/helpers/test-db";
@@ -22,7 +34,59 @@ const CONFIG: R2S3Config = {
   bucket: BUCKET
 };
 
+const OWNER = "dev@example.com";
 const openDbs: TestDb[] = [];
+
+function permissionsFor(testDb: TestDb) {
+  const directories = new DirectoryRepository(testDb.db);
+  const shares = new DirectoryShareRepository(testDb.db);
+  const members = new MemberRepository(testDb.db);
+  const permissions = new PermissionService({
+    directories,
+    shares,
+    members,
+    ownerEmails: [OWNER, "other@example.com"]
+  });
+  let serial = 0;
+  return {
+    permissions,
+    directories,
+    shares,
+    members,
+    async addMember(email: string) {
+      await members.upsertJoined({ email, joinedAt: NOW.toISOString(), inviteLinkId: null });
+    },
+    async addDir(id: string, parentId: string | null = null) {
+      const r = await directories.create({
+        id,
+        name: id,
+        description: "",
+        parentId,
+        depth: parentId === null ? 0 : 1,
+        isDefault: false,
+        createdBy: OWNER,
+        createdAt: NOW.toISOString(),
+        updatedAt: NOW.toISOString()
+      });
+      if (!r.ok) throw new Error(r.message);
+    },
+    async share(directoryId: string, email: string, role: DirectoryRole) {
+      serial += 1;
+      const r = await shares.create({
+        id: `share-${serial}`,
+        directoryId,
+        principalType: "member",
+        principalId: email,
+        role,
+        createdBy: OWNER,
+        createdAt: NOW.toISOString(),
+        updatedAt: NOW.toISOString()
+      });
+      if (!r.ok) throw new Error(r.message);
+      return `share-${serial}`;
+    }
+  };
+}
 
 type CopyCall = { fromKey: string; toKey: string };
 
@@ -76,17 +140,19 @@ function setup(
     : options.expireBeforeUse
       ? new ExpiringUploadRepository(testDb.db)
       : new UploadRepository(testDb.db);
+  const access = permissionsFor(testDb);
   const service = new PublishService({
     skills: new SkillRepository(testDb.db),
     versions: new SkillVersionRepository(testDb.db),
     files: new SkillFileRepository(testDb.db),
     uploads,
+    permissions: access.permissions,
     bucket: fake.bucket,
     s3: options.s3 === null ? undefined : (options.s3 ?? CONFIG),
     fetchImpl,
     now: () => options.now ?? NOW
   });
-  return { testDb, fake, service, calls, uploads };
+  return { testDb, fake, service, calls, uploads, access };
 }
 
 const SKILL_MD = (name: string, description: string) =>
@@ -267,7 +333,12 @@ describe("PublishService.finish", () => {
 
     expect(second.ok).toBe(true);
     if (!second.ok) return;
-    expect(second.value).toEqual({ status: "unchanged", name: "alpha", version: 1 });
+    expect(second.value).toEqual({
+      status: "unchanged",
+      name: "alpha",
+      version: 1,
+      directoryId: DEFAULT_DIRECTORY_ID
+    });
     expect(await versionRows(testDb.db, skillId)).toHaveLength(1);
     expect(calls).toHaveLength(1);
     expect(fake.objects.has(calls[0]?.toKey ?? "")).toBe(false);
@@ -367,6 +438,7 @@ describe("PublishService.finish", () => {
       versions: new SkillVersionRepository(testDb.db),
       files: new SkillFileRepository(testDb.db),
       uploads: new UploadRepository(testDb.db),
+      permissions: permissionsFor(testDb).permissions,
       bucket,
       s3: CONFIG,
       now: () => NOW
@@ -475,6 +547,7 @@ describe("PublishService.finish", () => {
       versions: new SkillVersionRepository(testDb.db),
       files: new SkillFileRepository(testDb.db),
       uploads: new UploadRepository(testDb.db),
+      permissions: permissionsFor(testDb).permissions,
       bucket: fake.bucket,
       fetchImpl: copyFetcher(fake).fetchImpl,
       now: () => NOW
@@ -489,6 +562,282 @@ describe("PublishService.finish", () => {
       ok: false,
       kind: "invalid",
       details: { missingConfig: true }
+    });
+  });
+});
+
+const ALICE = "alice@example.com";
+
+/** alice を一般メンバーにし、指定のフォルダへ指定の権限で共有する。 */
+async function aliceWith(
+  env: ReturnType<typeof setup>,
+  grants: { dir: string; role: DirectoryRole }[]
+) {
+  await env.access.addMember(ALICE);
+  // 既定のフォルダは全員が editor になるので、権限の組み合わせを見るため外しておく
+  env.testDb.db
+    .delete(directoryShares)
+    .where(eq(directoryShares.id, "share_default_all_members"))
+    .run();
+  const shareIds: string[] = [];
+  for (const g of grants) {
+    const found = await env.access.directories.findById(g.dir);
+    if (found.ok && found.value === null) await env.access.addDir(g.dir);
+    shareIds.push(await env.access.share(g.dir, ALICE, g.role));
+  }
+  return shareIds;
+}
+
+function versionCopies(fake: FakeR2Bucket) {
+  return [...fake.objects.keys()].filter((key) => key.startsWith("versions/"));
+}
+
+describe("PublishService の権限", () => {
+  afterEach(() => {
+    while (openDbs.length > 0) openDbs.pop()?.close();
+  });
+
+  test("viewer だけのメンバーは begin できず、受け皿も署名 URL も作られない", async () => {
+    const env = setup();
+    await aliceWith(env, [{ dir: "dir-a", role: "viewer" }]);
+
+    const result = await env.service.begin(ALICE, 100);
+    const explicit = await env.service.begin(ALICE, 100, "dir-a");
+
+    expect(result).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(explicit).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(env.testDb.db.select().from(uploads).all()).toEqual([]);
+  });
+
+  test("見えないフォルダを directoryId に指定すると存在を明かさず断る", async () => {
+    const env = setup();
+    await aliceWith(env, [{ dir: "dir-a", role: "editor" }]);
+    await env.access.addDir("dir-secret");
+
+    const result = await env.service.begin(ALICE, 100, "dir-secret");
+
+    expect(result).toMatchObject({ ok: false, kind: "not_found" });
+    expect(env.testDb.db.select().from(uploads).all()).toEqual([]);
+  });
+
+  test("書き込めるフォルダが 1 つなら省略しても自動で選ばれて公開できる", async () => {
+    const env = setup();
+    await aliceWith(env, [{ dir: "dir-a", role: "editor" }]);
+    const uploadId = await uploadZip(env.fake, env.service, ALICE, skillZip("alpha"));
+    expect((await uploadRow(env.testDb.db, uploadId))?.targetDirectoryId).toBe("dir-a");
+
+    const result = await env.service.finish(ALICE, uploadId);
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { status: "published", directoryId: "dir-a" }
+    });
+    expect((await skillRows(env.testDb.db))[0]?.directoryId).toBe("dir-a");
+  });
+
+  test("書き込めるフォルダが複数なら案内を返し、受け皿は残り、directoryId つきの再実行で公開できる", async () => {
+    const env = setup();
+    await aliceWith(env, [
+      { dir: "dir-a", role: "editor" },
+      { dir: "dir-b", role: "manager" }
+    ]);
+    const uploadId = await uploadZip(env.fake, env.service, ALICE, skillZip("alpha"));
+    expect((await uploadRow(env.testDb.db, uploadId))?.targetDirectoryId).toBeNull();
+
+    const first = await env.service.finish(ALICE, uploadId);
+
+    expect(first).toMatchObject({ ok: false, kind: "invalid" });
+    if (first.ok) return;
+    expect(first.message).toContain("dir-a (dir-a)");
+    expect(first.message).toContain("dir-b (dir-b)");
+    expect((await uploadRow(env.testDb.db, uploadId))?.status).toBe("pending");
+    expect(env.fake.objects.has(`uploads/${uploadId}.zip`)).toBe(true);
+    expect(versionCopies(env.fake)).toEqual([]);
+
+    const second = await env.service.finish(ALICE, uploadId, undefined, "dir-b");
+
+    expect(second).toMatchObject({
+      ok: true,
+      value: { status: "published", directoryId: "dir-b" }
+    });
+    expect((await skillRows(env.testDb.db))[0]?.directoryId).toBe("dir-b");
+    expect((await uploadRow(env.testDb.db, uploadId))?.status).toBe("used");
+  });
+
+  test("書き込めるフォルダが 0 件なら公開できない", async () => {
+    const env = setup();
+    await aliceWith(env, [{ dir: "dir-a", role: "viewer" }]);
+    const uploadId = await uploadZip(env.fake, env.service, OWNER, skillZip("alpha"));
+    // owner の受け皿を alice のものにして、finish 側の確認だけを見る
+    env.testDb.db.update(uploads).set({ createdBy: ALICE }).where(eq(uploads.id, uploadId)).run();
+
+    const result = await env.service.finish(ALICE, uploadId);
+
+    expect(result).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(versionCopies(env.fake)).toEqual([]);
+  });
+
+  describe("begin のあとに権限が変わったとき", () => {
+    test("共有を外されたら finish は断り、一時コピーを消し、受け皿は pending のまま", async () => {
+      const env = setup();
+      const [shareId] = await aliceWith(env, [{ dir: "dir-a", role: "editor" }]);
+      const uploadId = await uploadZip(env.fake, env.service, ALICE, skillZip("alpha"));
+      env.testDb.db
+        .delete(directoryShares)
+        .where(eq(directoryShares.id, shareId ?? ""))
+        .run();
+
+      const result = await env.service.finish(ALICE, uploadId);
+
+      expect(result).toMatchObject({ ok: false, kind: "not_found" });
+      expect(await skillRows(env.testDb.db)).toEqual([]);
+      expect(versionCopies(env.fake)).toEqual([]);
+      expect((await uploadRow(env.testDb.db, uploadId))?.status).toBe("pending");
+    });
+
+    test("viewer に下げられたら finish は断る", async () => {
+      const env = setup();
+      const [shareId] = await aliceWith(env, [{ dir: "dir-a", role: "editor" }]);
+      const uploadId = await uploadZip(env.fake, env.service, ALICE, skillZip("alpha"));
+      await env.access.shares.updateRole(shareId ?? "", {
+        role: "viewer",
+        updatedAt: NOW.toISOString()
+      });
+
+      const result = await env.service.finish(ALICE, uploadId);
+
+      expect(result).toMatchObject({ ok: false, kind: "forbidden" });
+      expect(await skillRows(env.testDb.db)).toEqual([]);
+      expect(versionCopies(env.fake)).toEqual([]);
+    });
+
+    test("フォルダが消されたら finish は断る", async () => {
+      const env = setup();
+      await aliceWith(env, [{ dir: "dir-a", role: "editor" }]);
+      const uploadId = await uploadZip(env.fake, env.service, ALICE, skillZip("alpha"));
+      env.testDb.db.delete(directoryShares).run();
+      env.testDb.db.delete(directories).where(eq(directories.id, "dir-a")).run();
+
+      const result = await env.service.finish(ALICE, uploadId);
+
+      expect(result.ok).toBe(false);
+      expect(await skillRows(env.testDb.db)).toEqual([]);
+      expect(versionCopies(env.fake)).toEqual([]);
+    });
+
+    test("指定フォルダが消されたら別の書き込み可能フォルダが残っていても finish は断る", async () => {
+      const env = setup();
+      await env.access.addMember(ALICE);
+      await env.access.addDir("dir-secret");
+      await env.access.share("dir-secret", ALICE, "editor");
+      const zip = skillZip("secret-skill");
+      const begun = await env.service.begin(ALICE, zip.length, "dir-secret");
+      if (!begun.ok) throw new Error(begun.message);
+      env.fake.objects.set(`uploads/${begun.value.uploadId}.zip`, zip);
+      env.testDb.db.delete(directories).where(eq(directories.id, "dir-secret")).run();
+
+      const result = await env.service.finish(ALICE, begun.value.uploadId);
+
+      expect(result).toMatchObject({ ok: false, kind: "invalid" });
+      expect(await skillRows(env.testDb.db)).toEqual([]);
+      expect(versionCopies(env.fake)).toEqual([]);
+      expect((await uploadRow(env.testDb.db, begun.value.uploadId))?.status).toBe("expired");
+    });
+  });
+
+  describe("同じ名前のスキルがすでにあるとき", () => {
+    async function withSecretSkill(env: ReturnType<typeof setup>) {
+      await env.access.addDir("dir-secret");
+      const id = await uploadZip(env.fake, env.service, OWNER, skillZip("secret-skill"));
+      const published = await env.service.finish(OWNER, id, undefined, "dir-secret");
+      expect(published.ok).toBe(true);
+    }
+
+    test("権限のないフォルダの同名スキルは上書きせず、フォルダ名も明かさない", async () => {
+      const env = setup();
+      await withSecretSkill(env);
+      await aliceWith(env, [{ dir: "dir-b", role: "editor" }]);
+      const id = await uploadZip(
+        env.fake,
+        env.service,
+        ALICE,
+        skillZip("secret-skill", [{ path: "x.md", data: "改ざん\n" }])
+      );
+
+      const result = await env.service.finish(ALICE, id);
+
+      expect(result).toMatchObject({ ok: false, kind: "conflict" });
+      if (result.ok) return;
+      expect(result.message).not.toContain("dir-secret");
+      expect(JSON.stringify(result)).not.toContain("dir-secret");
+      expect((await skillRows(env.testDb.db))[0]?.latestVersion).toBe(1);
+      expect(versionCopies(env.fake)).toHaveLength(1);
+    });
+
+    test("閲覧だけできるフォルダの同名スキルは forbidden", async () => {
+      const env = setup();
+      await withSecretSkill(env);
+      await aliceWith(env, [
+        { dir: "dir-b", role: "editor" },
+        { dir: "dir-secret", role: "viewer" }
+      ]);
+      const id = await uploadZip(
+        env.fake,
+        env.service,
+        ALICE,
+        skillZip("secret-skill", [{ path: "x.md", data: "変更\n" }])
+      );
+
+      const result = await env.service.finish(ALICE, id);
+
+      expect(result).toMatchObject({ ok: false, kind: "forbidden" });
+      expect((await skillRows(env.testDb.db))[0]?.latestVersion).toBe(1);
+    });
+
+    test("editor なら所属フォルダのまま新しい版にでき、別の directoryId の指定は断る", async () => {
+      const env = setup();
+      await withSecretSkill(env);
+      await aliceWith(env, [
+        { dir: "dir-b", role: "editor" },
+        { dir: "dir-secret", role: "editor" }
+      ]);
+      const body = skillZip("secret-skill", [{ path: "x.md", data: "更新\n" }]);
+      const wrongId = await uploadZip(env.fake, env.service, ALICE, body);
+
+      const wrong = await env.service.finish(ALICE, wrongId, undefined, "dir-b");
+      expect(wrong).toMatchObject({ ok: false, kind: "invalid" });
+
+      const result = await env.service.finish(ALICE, wrongId);
+      expect(result).toMatchObject({
+        ok: true,
+        value: { status: "published", version: 2, directoryId: "dir-secret" }
+      });
+    });
+
+    test("begin で別フォルダを指定したなら、directoryId 省略の finish で他フォルダの同名スキルは上書きしない", async () => {
+      const env = setup();
+      await aliceWith(env, [
+        { dir: "dir-a", role: "editor" },
+        { dir: "dir-b", role: "editor" }
+      ]);
+      const first = await uploadZip(env.fake, env.service, OWNER, skillZip("alpha"));
+      const published = await env.service.finish(OWNER, first, undefined, "dir-b");
+      expect(published.ok).toBe(true);
+
+      const zip = skillZip("alpha", [{ path: "x.md", data: "上書き\n" }]);
+      const begun = await env.service.begin(ALICE, zip.length, "dir-a");
+      if (!begun.ok) throw new Error(begun.message);
+      env.fake.objects.set(`uploads/${begun.value.uploadId}.zip`, zip);
+
+      const blocked = await env.service.finish(ALICE, begun.value.uploadId);
+      expect(blocked).toMatchObject({ ok: false, kind: "invalid" });
+      expect((await skillRows(env.testDb.db))[0]?.latestVersion).toBe(1);
+
+      const retried = await env.service.finish(ALICE, begun.value.uploadId, undefined, "dir-b");
+      expect(retried).toMatchObject({
+        ok: true,
+        value: { status: "published", version: 2, directoryId: "dir-b" }
+      });
     });
   });
 });
@@ -542,6 +891,7 @@ describe("PublishService.cleanupExpired", () => {
       versions: new SkillVersionRepository(testDb.db),
       files: new SkillFileRepository(testDb.db),
       uploads: new UploadRepository(testDb.db),
+      permissions: permissionsFor(testDb).permissions,
       bucket: { ...fake.bucket, delete: async () => Promise.reject(new Error("削除失敗")) },
       s3: CONFIG,
       now: () => NOW

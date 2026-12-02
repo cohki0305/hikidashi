@@ -7,4 +7,5 @@ const factory = createFactory<MembersEnv>();
 export const memberRoutes = factory
   .createApp()
   .get("/members", ...members.index)
+  .patch("/members/:email", ...members.update)
   .delete("/members/:email", ...members.destroy);

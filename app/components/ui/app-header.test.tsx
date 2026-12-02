@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 const actualRouter = { ...(await import("@tanstack/react-router")) };
@@ -50,5 +50,35 @@ describe("画面の上の帯", () => {
   test("ロゴを表示する", () => {
     render(<AppHeader current="skills" />);
     expect(screen.getByText("hikidashi")).toBeTruthy();
+  });
+
+  test("アカウントボタンにメールを含むラベルが付く", () => {
+    render(<AppHeader current="skills" email="sato@example.com" />);
+    const btn = screen.getByRole("button", { name: "アカウント sato@example.com" });
+    expect(btn.className).toContain("app-header__account");
+    expect(btn.getAttribute("title")).toBe("sato@example.com");
+  });
+
+  test("メール未指定ではアカウントボタンを出さない", () => {
+    render(<AppHeader current="skills" />);
+    expect(screen.queryByRole("button", { name: /^アカウント/ })).toBeNull();
+  });
+
+  test("メニューを開くとナビ 3 項目が出る", () => {
+    render(<AppHeader current="skills" email="sato@example.com" />);
+    const trigger = screen.getByRole("button", { name: "メニュー" });
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual([
+      "スキル",
+      "つなぎ方",
+      "メンバー"
+    ]);
+  });
+
+  test("ロゴ画像を置かない", () => {
+    const { container } = render(<AppHeader current="skills" email="sato@example.com" />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector('svg[role="img"]')).toBeNull();
   });
 });

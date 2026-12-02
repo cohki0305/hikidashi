@@ -6,6 +6,7 @@ import {
   finishPublishResultSchema,
   installInfoSchema,
   installSkillInputSchema,
+  listDirectoriesInputSchema,
   listSkillsInputSchema,
   publishTicketSchema
 } from "./mcp";
@@ -65,6 +66,28 @@ describe("MCP ツールの入力", () => {
     expect(beginPublishInputSchema.safeParse({}).success).toBe(false);
   });
 
+  test("list_directories は引数なしで受ける", () => {
+    expect(listDirectoriesInputSchema.safeParse({}).success).toBe(true);
+  });
+
+  test("directoryId は list_skills・begin_publish・finish_publish で任意、空や 65 字は拒否", () => {
+    expect(listSkillsInputSchema.safeParse({ directoryId: "dir-1" }).success).toBe(true);
+    expect(listSkillsInputSchema.safeParse({ directoryId: "" }).success).toBe(false);
+    expect(listSkillsInputSchema.safeParse({ directoryId: "x".repeat(65) }).success).toBe(false);
+    expect(beginPublishInputSchema.safeParse({ sizeBytes: 1, directoryId: "dir-1" }).success).toBe(
+      true
+    );
+    expect(beginPublishInputSchema.safeParse({ sizeBytes: 1, directoryId: "" }).success).toBe(
+      false
+    );
+    expect(
+      finishPublishInputSchema.safeParse({ uploadId: "u", directoryId: "dir-1" }).success
+    ).toBe(true);
+    expect(
+      finishPublishInputSchema.safeParse({ uploadId: "u", directoryId: "x".repeat(65) }).success
+    ).toBe(false);
+  });
+
   test("finish_publish は受け皿を必須にし、note は 500 字まで受ける", () => {
     expect(finishPublishInputSchema.safeParse({ uploadId: "upload-1" }).success).toBe(true);
     expect(finishPublishInputSchema.safeParse({ uploadId: "" }).success).toBe(false);
@@ -120,24 +143,37 @@ describe("MCP ツールの結果", () => {
       version: 4,
       fingerprint: "fp-4",
       fileCount: 2,
-      sizeBytes: 300
+      sizeBytes: 300,
+      directoryId: "dir-1"
     };
     expect(finishPublishResultSchema.safeParse(published).success).toBe(true);
+    expect(
+      finishPublishResultSchema.safeParse({ ...published, directoryId: undefined }).success
+    ).toBe(false);
     expect(
       finishPublishResultSchema.safeParse({
         status: "published",
         name: "invoice-entry",
         version: 4,
         fileCount: 2,
-        sizeBytes: 300
+        sizeBytes: 300,
+        directoryId: "dir-1"
       }).success
     ).toBe(false);
     expect(
       finishPublishResultSchema.safeParse({
         status: "unchanged",
         name: "invoice-entry",
-        version: 4
+        version: 4,
+        directoryId: "dir-1"
       }).success
     ).toBe(true);
+    expect(
+      finishPublishResultSchema.safeParse({
+        status: "unchanged",
+        name: "invoice-entry",
+        version: 4
+      }).success
+    ).toBe(false);
   });
 });

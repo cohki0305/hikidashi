@@ -1,3 +1,4 @@
+import type { DirectoryItem, DirectorySharesResponse } from "@/shared/schemas/directories";
 import type { InviteItem, MemberView } from "@/shared/schemas/members";
 import type { SkillDetailResponse, SkillSummary } from "@/shared/schemas/skills";
 
@@ -13,7 +14,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-11-10T09:00:00.000Z",
     author: "suzuki@example.com",
     sizeBytes: 3 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "proposal-review",
@@ -23,7 +27,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-11-08T09:00:00.000Z",
     author: "kimura@example.com",
     sizeBytes: 5 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "quote-pdf",
@@ -33,7 +40,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-11-02T09:00:00.000Z",
     author: "suzuki@example.com",
     sizeBytes: 40 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "hearing-prep",
@@ -43,7 +53,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-10-30T09:00:00.000Z",
     author: "tanaka@example.com",
     sizeBytes: 2 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "work-inventory",
@@ -53,7 +66,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-10-27T09:00:00.000Z",
     author: "kimura@example.com",
     sizeBytes: 6 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "weekly-report",
@@ -63,7 +79,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-10-21T09:00:00.000Z",
     author: "tanaka@example.com",
     sizeBytes: 2 * 1024,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   },
   {
     name: "video-subtitles",
@@ -73,7 +92,10 @@ export const mockSkills: SkillSummary[] = [
     updatedAt: "2026-10-15T09:00:00.000Z",
     author: "kimura@example.com",
     sizeBytes: 95 * MB,
-    claudeCodeOnly: true
+    claudeCodeOnly: true,
+    directoryId: "dir-mock-default",
+    directoryPath: "全体",
+    directoryRole: "manager"
   }
 ];
 
@@ -112,7 +134,7 @@ export function mockFileBody(path: string): string | null {
   return textBodies[path] ?? null;
 }
 
-export const mockMe = { email: "sato@example.com", isMember: true };
+export const mockMe = { email: "sato@example.com", isMember: true, role: "admin" as const };
 
 /** 開発用の架空のメンバー。 */
 export const mockMembers: MemberView[] = [
@@ -120,18 +142,21 @@ export const mockMembers: MemberView[] = [
     email: "sato@example.com",
     joinedAt: "2026-11-01T00:00:00.000Z",
     isOwner: true,
+    role: "admin",
     isMe: true
   },
   {
     email: "suzuki@example.com",
     joinedAt: "2026-11-05T00:00:00.000Z",
     isOwner: false,
+    role: "member",
     isMe: false
   },
   {
     email: "tanaka@example.com",
     joinedAt: "2026-11-08T00:00:00.000Z",
     isOwner: false,
+    role: "member",
     isMe: false
   }
 ];
@@ -144,3 +169,70 @@ export const mockInvites: InviteItem[] = [
     expiresAt: "2026-11-16T00:00:00.000Z"
   }
 ];
+
+/** 開発用の架空のフォルダ。 */
+export const mockDirectories: DirectoryItem[] = [
+  {
+    id: "dir-mock-default",
+    name: "全体",
+    description: "",
+    parentId: null,
+    depth: 0,
+    isDefault: true,
+    path: "全体",
+    role: "manager",
+    skillCount: mockSkills.length
+  },
+  {
+    id: "dir-mock-sales",
+    name: "営業",
+    description: "",
+    parentId: "dir-mock-default",
+    depth: 1,
+    isDefault: false,
+    path: "全体/営業",
+    role: "manager",
+    skillCount: 0
+  }
+];
+
+/** 開発用の架空の共有。フォルダごとに直接の共有と引き継ぎを返す。 */
+export const mockShares: Record<string, DirectorySharesResponse> = {
+  "dir-mock-default": {
+    direct: [
+      {
+        id: "share-mock-all",
+        directoryId: "dir-mock-default",
+        principalType: "all_members",
+        principalId: "*",
+        role: "viewer",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z"
+      }
+    ],
+    inherited: []
+  },
+  "dir-mock-sales": {
+    direct: [
+      {
+        id: "share-mock-suzuki",
+        directoryId: "dir-mock-sales",
+        principalType: "member",
+        principalId: "suzuki@example.com",
+        role: "editor",
+        createdAt: "2026-11-02T00:00:00.000Z",
+        updatedAt: "2026-11-02T00:00:00.000Z"
+      }
+    ],
+    inherited: [
+      {
+        sourceDirectoryId: "dir-mock-default",
+        sourceDirectoryName: "全体",
+        sourceDirectoryPath: "全体",
+        principalType: "all_members",
+        principalId: "*",
+        role: "viewer"
+      }
+    ]
+  }
+};

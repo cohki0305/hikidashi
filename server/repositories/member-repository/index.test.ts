@@ -158,4 +158,75 @@ describe("MemberRepository", () => {
     if (!active.ok) return;
     expect(active.value.map((member) => member.email)).toEqual(["taro@example.test"]);
   });
+
+  test("外された admin が参加し直すと member に戻る", async () => {
+    const { repository } = setup();
+    await repository.upsertJoined({
+      email: "hanako@example.test",
+      joinedAt: NOW,
+      inviteLinkId: null
+    });
+    expect(await repository.updateRole("hanako@example.test", "admin")).toEqual({
+      ok: true,
+      value: true
+    });
+    await repository.markRemoved({
+      email: "hanako@example.test",
+      removedAt: NOW,
+      removedBy: "owner@example.test"
+    });
+
+    await repository.upsertJoined({
+      email: "hanako@example.test",
+      joinedAt: LATER,
+      inviteLinkId: null
+    });
+
+    const found = await repository.find("hanako@example.test");
+    expect(found.ok && found.value?.role).toBe("member");
+  });
+
+  test("外した人への updateRole は false で、ロールは変わらない", async () => {
+    const { repository } = setup();
+    await repository.upsertJoined({
+      email: "hanako@example.test",
+      joinedAt: NOW,
+      inviteLinkId: null
+    });
+    await repository.markRemoved({
+      email: "hanako@example.test",
+      removedAt: NOW,
+      removedBy: "owner@example.test"
+    });
+
+    expect(await repository.updateRole("hanako@example.test", "admin")).toEqual({
+      ok: true,
+      value: false
+    });
+    expect(await repository.updateRole("nobody@example.test", "admin")).toEqual({
+      ok: true,
+      value: false
+    });
+    const found = await repository.find("hanako@example.test");
+    expect(found.ok && found.value?.role).toBe("member");
+  });
+
+  test("countActiveAdmins は外していない admin だけを数える", async () => {
+    const { repository } = setup();
+    expect(await repository.countActiveAdmins()).toEqual({ ok: true, value: 0 });
+
+    for (const email of ["a@example.test", "b@example.test", "c@example.test"]) {
+      await repository.upsertJoined({ email, joinedAt: NOW, inviteLinkId: null });
+    }
+    await repository.updateRole("a@example.test", "admin");
+    await repository.updateRole("b@example.test", "admin");
+    expect(await repository.countActiveAdmins()).toEqual({ ok: true, value: 2 });
+
+    await repository.markRemoved({
+      email: "b@example.test",
+      removedAt: LATER,
+      removedBy: "a@example.test"
+    });
+    expect(await repository.countActiveAdmins()).toEqual({ ok: true, value: 1 });
+  });
 });

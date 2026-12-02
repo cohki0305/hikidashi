@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import type { SkillDb } from "@/server/db";
-import { skills, uploads } from "@/server/db/schema";
+import { directories, skills, uploads } from "@/server/db/schema";
 import { createTestDb, type TestDb } from "@/tests/helpers/test-db";
 import { UploadRepository } from "./index";
 
@@ -164,5 +164,37 @@ describe("UploadRepository", () => {
     expect(other).toMatchObject({ ok: false, kind: "upstream" });
     if (other.ok) return;
     expect(other.details).toBeUndefined();
+  });
+
+  test("targetDirectoryId を保存して読める", async () => {
+    const { db, repository } = setup();
+    await db
+      .insert(directories)
+      .values({
+        id: "dir-a",
+        name: "a",
+        parentId: null,
+        depth: 0,
+        createdBy: "owner@example.com",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      })
+      .run();
+    const base = {
+      r2Key: "uploads/x.zip",
+      createdBy: "dev@example.com",
+      expiresAt: "2026-01-01T00:30:00.000Z",
+      createdAt: "2026-01-01T00:00:00.000Z"
+    };
+
+    await repository.insertPending({ ...base, id: "u1", targetDirectoryId: "dir-a" });
+    await repository.commit([
+      repository.insertPendingStatement({ ...base, id: "u2", targetDirectoryId: "dir-a" }),
+      repository.insertPendingStatement({ ...base, id: "u3" })
+    ]);
+
+    expect((await statusOf(db, "u1"))?.targetDirectoryId).toBe("dir-a");
+    expect((await statusOf(db, "u2"))?.targetDirectoryId).toBe("dir-a");
+    expect((await statusOf(db, "u3"))?.targetDirectoryId).toBeNull();
   });
 });

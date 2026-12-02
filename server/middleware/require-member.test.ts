@@ -56,4 +56,22 @@ describe("requireMember", () => {
     expect(await res.json()).toEqual({ error: "not_member" });
     expect(called).toBe(false);
   });
+
+  it("getMemberRole は後ろの入口から c.var で読める", async () => {
+    const app = new Hono();
+    app.use("*", async (c, next) => {
+      c.set("email", "a@example.com");
+      c.set("getMemberRole", async () => "admin");
+      await next();
+    });
+    app.use(
+      "*",
+      requireMember(async () => true)
+    );
+    app.get("/role", async (c) => c.json({ role: await c.var.getMemberRole(c.var.email) }));
+
+    const res = await app.request("/role");
+
+    expect(await res.json()).toEqual({ role: "admin" });
+  });
 });

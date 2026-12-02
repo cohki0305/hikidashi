@@ -11,7 +11,12 @@ export const skillVersionParamsSchema = z.object({
 });
 
 export const skillListQuerySchema = z.object({
-  query: z.string().optional().default("")
+  query: z.string().optional().default(""),
+  directoryId: z.string().min(1).max(64).optional()
+});
+
+export const updateSkillSchema = z.object({
+  directoryId: z.string().min(1).max(64)
 });
 
 function isSafePreviewPath(path: string): boolean {

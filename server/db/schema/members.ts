@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { MemberRole } from "@/shared/schemas/members";
 
 /** 招待リンク。鍵そのものは保存せず、SHA-256 の 16 進だけを持つ。 */
 export const inviteLinks = sqliteTable(
@@ -30,10 +31,13 @@ export const members = sqliteTable(
       onDelete: "set null"
     }),
     removedAt: text("removed_at"),
-    removedBy: text("removed_by")
+    removedBy: text("removed_by"),
+    role: text("role").$type<MemberRole>().notNull().default("member")
   },
   (table) => [
     index("members_invite_link_id_idx").on(table.inviteLinkId),
+    index("members_role_removed_at_idx").on(table.role, table.removedAt),
+    check("members_role_check", sql`${table.role} in ('admin', 'member')`),
     check("members_email_lower", sql`${table.email} = lower(${table.email})`),
     check(
       "members_removed_by_lower",

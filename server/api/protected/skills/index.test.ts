@@ -15,7 +15,10 @@ const summary: SkillSummary = {
   updatedAt: "2026-11-11T10:00:00.000Z",
   author: "member@example.com",
   sizeBytes: 12345,
-  claudeCodeOnly: false
+  claudeCodeOnly: false,
+  directoryId: "dir-1",
+  directoryPath: "全体",
+  directoryRole: "viewer"
 };
 
 const detail: SkillDetailResponse = {
@@ -34,31 +37,38 @@ const detail: SkillDetailResponse = {
   ]
 };
 
+const ME = "member@example.com";
+
 type ServiceCall =
-  | { method: "list"; query: string }
-  | { method: "show"; name: string }
-  | { method: "preview"; name: string; version: number; path: string }
-  | { method: "installInfo"; name: string; version: number };
+  | { method: "list"; email: string; query: string; directoryId?: string }
+  | { method: "show"; email: string; name: string }
+  | { method: "preview"; email: string; name: string; version: number; path: string }
+  | { method: "installInfo"; email: string; name: string; version: number }
+  | { method: "move"; email: string; name: string; directoryId: string };
 
 function fakeService(options: { missingConfig?: boolean; invalidInput?: boolean } = {}) {
   const calls: ServiceCall[] = [];
   const service: SkillServicePort = {
-    list: async (query) => {
-      calls.push({ method: "list", query });
+    listForMember: async (email, query, directoryId) => {
+      calls.push({ method: "list", email, query, ...(directoryId ? { directoryId } : {}) });
       return ok([summary]);
     },
-    show: async (name) => {
-      calls.push({ method: "show", name });
+    showForMember: async (email, name) => {
+      calls.push({ method: "show", email, name });
       return name === summary.name ? ok(detail) : notFound("スキルが見つかりません");
     },
-    preview: async (name, version, path) => {
-      calls.push({ method: "preview", name, version, path });
+    previewForMember: async (email, name, version, path) => {
+      calls.push({ method: "preview", email, name, version, path });
       if (name !== summary.name || version !== summary.latestVersion || path !== "SKILL.md")
         return notFound("プレビューできるファイルではありません");
       return ok("# 見本のスキル\n");
     },
-    installInfo: async (name, version = summary.latestVersion) => {
-      calls.push({ method: "installInfo", name, version });
+    moveDirectory: async (email, name, directoryId) => {
+      calls.push({ method: "move", email, name, directoryId });
+      return name === summary.name ? ok({ ...summary, directoryId }) : notFound("見つかりません");
+    },
+    installInfoForMember: async (email, name, version = summary.latestVersion) => {
+      calls.push({ method: "installInfo", email, name, version });
       if (options.missingConfig)
         return upstream("R2 の S3 の設定が足りません", { missingConfig: true });
       if (options.invalidInput) return invalid("入力が正しくありません");
@@ -102,7 +112,40 @@ describe("GET /api/skills", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ skills: [summary] });
-    expect(calls).toEqual([{ method: "list", query: "ア" }]);
+    expect(calls).toEqual([{ method: "list", email: ME, query: "ア" }]);
+  });
+});
+
+describe("GET /api/skills?directoryId=", () => {
+  test("directoryId を service に渡す", async () => {
+    const { service, calls } = fakeService();
+    await buildApp(service).request("/api/skills?directoryId=dir-1", { headers: AUTH_HEADER });
+    expect(calls).toEqual([{ method: "list", email: ME, query: "", directoryId: "dir-1" }]);
+  });
+});
+
+describe("PATCH /api/skills/:skillName", () => {
+  const patch = (service: SkillServicePort, path: string, body: unknown) =>
+    buildApp(service).request(path, {
+      method: "PATCH",
+      headers: { ...AUTH_HEADER, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+  test("移動先を service に渡す", async () => {
+    const { service, calls } = fakeService();
+    const response = await patch(service, "/api/skills/team-skill", { directoryId: "dir-2" });
+    expect(response.status).toBe(200);
+    expect(calls).toEqual([
+      { method: "move", email: ME, name: "team-skill", directoryId: "dir-2" }
+    ]);
+  });
+
+  test("本文が不正なら 400 で、service を呼ばない", async () => {
+    const { service, calls } = fakeService();
+    const response = await patch(service, "/api/skills/team-skill", {});
+    expect(response.status).toBe(400);
+    expect(calls).toEqual([]);
   });
 });
 
@@ -116,7 +159,7 @@ describe("GET /api/skills/:skillName", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(detail);
-    expect(calls).toEqual([{ method: "show", name: "team-skill" }]);
+    expect(calls).toEqual([{ method: "show", email: ME, name: "team-skill" }]);
   });
 
   test("存在しない名前は 404", async () => {
@@ -144,7 +187,7 @@ describe("GET /api/skills/:skillName/versions/:version/files", () => {
     expect(response.headers.get("content-type")).toContain("text/plain");
     expect(await response.text()).toBe("# 見本のスキル\n");
     expect(calls).toEqual([
-      { method: "preview", name: "team-skill", version: 2, path: "SKILL.md" }
+      { method: "preview", email: ME, name: "team-skill", version: 2, path: "SKILL.md" }
     ]);
   });
 
@@ -159,7 +202,7 @@ describe("GET /api/skills/:skillName/versions/:version/files", () => {
       expect(await response.json()).toMatchObject({ kind: "not_found" });
       if (version === "99")
         expect(calls).toEqual([
-          { method: "preview", name: "team-skill", version: 99, path: "SKILL.md" }
+          { method: "preview", email: ME, name: "team-skill", version: 99, path: "SKILL.md" }
         ]);
       else expect(calls).toEqual([]);
     }
@@ -193,7 +236,7 @@ describe("GET /api/skills/:skillName/versions/:version/download", () => {
     );
     expect(response.headers.get("content-type")).not.toBe("application/zip");
     expect(await response.text()).toBe("");
-    expect(calls).toEqual([{ method: "installInfo", name: "team-skill", version: 2 }]);
+    expect(calls).toEqual([{ method: "installInfo", email: ME, name: "team-skill", version: 2 }]);
   });
 
   test("S3 の設定が欠けているときは 503", async () => {

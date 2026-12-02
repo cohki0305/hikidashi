@@ -19,4 +19,20 @@ describe("meResponseSchema", () => {
   it("isMember が無ければ弾く", () => {
     expect(meResponseSchema.safeParse({ email: "member@example.com" }).success).toBe(false);
   });
+
+  it("role が無ければ null になる", () => {
+    const parsed = meResponseSchema.parse({ email: "member@example.com", isMember: false });
+    expect(parsed.role).toBeNull();
+  });
+
+  it("role に admin / member / null を通し、不明な値は弾く", () => {
+    for (const role of ["admin", "member", null]) {
+      expect(
+        meResponseSchema.safeParse({ email: "member@example.com", isMember: true, role }).success
+      ).toBe(true);
+    }
+    expect(
+      meResponseSchema.safeParse({ email: "member@example.com", isMember: true, role: "x" }).success
+    ).toBe(false);
+  });
 });

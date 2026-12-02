@@ -10,6 +10,7 @@ describe("memberRoutes", () => {
 
     expect(Object.fromEntries(actual)).toEqual({
       "GET /members": members.index[0],
+      "PATCH /members/:email": members.update[2],
       "DELETE /members/:email": members.destroy[1]
     });
   });

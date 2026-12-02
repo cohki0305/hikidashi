@@ -1,13 +1,17 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { createDb, type SkillDb } from "@/server/db";
 import { skills } from "@/server/db/schema";
 import { ok, type Result, upstream } from "@/server/lib/result";
+import { DEFAULT_DIRECTORY_ID } from "@/shared/schemas/directories";
 
 /** D1 が 1 回の問い合わせで束縛できる値の上限。 */
 const MAX_NAMES_PER_QUERY = 100;
 
 /** skills テーブルの 1 行。 */
 export type SkillRow = typeof skills.$inferSelect;
+
+/** 新しく作るスキル。directoryId を省くと既定ディレクトリに入る。 */
+export type NewSkillRow = Omit<SkillRow, "directoryId"> & { directoryId?: string };
 
 /** batch にまとめる書き込み 1 文。 */
 type BatchStatement = { execute: () => Promise<unknown> };
@@ -62,8 +66,78 @@ export class SkillRepository {
   }
 
   /** 新しいスキルを作る文。 */
-  insertStatement(row: SkillRow): BatchStatement {
-    return this.db.insert(skills).values(row);
+  insertStatement(row: NewSkillRow): BatchStatement {
+    return this.db
+      .insert(skills)
+      .values({ ...row, directoryId: row.directoryId ?? DEFAULT_DIRECTORY_ID });
+  }
+
+  /** 指定ディレクトリ直下のスキルを updated_at の新しい順（同時刻は名前順）に返す。 */
+  async listByDirectoryIds(directoryIds: readonly string[]): Promise<Result<SkillRow[]>> {
+    if (directoryIds.length === 0) return ok([]);
+    try {
+      const rows: SkillRow[] = [];
+      for (let start = 0; start < directoryIds.length; start += MAX_NAMES_PER_QUERY) {
+        const chunk = directoryIds.slice(start, start + MAX_NAMES_PER_QUERY);
+        rows.push(
+          ...(await this.db
+            .select()
+            .from(skills)
+            .where(inArray(skills.directoryId, [...chunk]))
+            .all())
+        );
+      }
+      rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+      return ok(rows);
+    } catch {
+      return upstream("スキル一覧を読めませんでした");
+    }
+  }
+
+  /** ディレクトリ直下のスキル数。 */
+  async countByDirectoryId(directoryId: string): Promise<Result<number>> {
+    try {
+      const row = await this.db
+        .select({ count: sql<number>`count(*)` })
+        .from(skills)
+        .where(eq(skills.directoryId, directoryId))
+        .get();
+      return ok(Number(row?.count ?? 0));
+    } catch {
+      return upstream("スキル数を読めませんでした");
+    }
+  }
+
+  /** ディレクトリごとのスキル数。スキルが無いディレクトリは含めない。 */
+  async countGroupedByDirectory(): Promise<Result<Map<string, number>>> {
+    try {
+      const rows = await this.db
+        .select({ directoryId: skills.directoryId, count: sql<number>`count(*)` })
+        .from(skills)
+        .groupBy(skills.directoryId)
+        .all();
+      return ok(new Map(rows.map((row) => [row.directoryId, Number(row.count)])));
+    } catch {
+      return upstream("スキル数を読めませんでした");
+    }
+  }
+
+  /** スキルを別のディレクトリへ移す。実際に更新できたら true。 */
+  async updateDirectoryId(
+    id: string,
+    fields: { directoryId: string; updatedAt: string }
+  ): Promise<Result<boolean>> {
+    try {
+      const rows = await this.db
+        .update(skills)
+        .set(fields)
+        .where(eq(skills.id, id))
+        .returning({ id: skills.id })
+        .all();
+      return ok(rows.length > 0);
+    } catch {
+      return upstream("スキルを移せませんでした");
+    }
   }
 
   /** スキルの表示と最新版を更新する文。 */

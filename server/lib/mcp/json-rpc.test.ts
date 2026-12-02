@@ -40,6 +40,10 @@ describe("handleJsonRpc", () => {
     expect(PROTOCOL_VERSION).toBe("2025-06-18");
   });
 
+  test("案内にフォルダ一覧の確認（list_directories）が含まれる", () => {
+    expect(MCP_INSTRUCTIONS).toContain("list_directories");
+  });
+
   test("protocolVersion が無ければ既定の版を返す", async () => {
     const res = await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
     expect(res).toMatchObject({ result: { protocolVersion: PROTOCOL_VERSION } });

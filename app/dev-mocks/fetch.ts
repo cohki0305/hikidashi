@@ -1,4 +1,13 @@
-import { mockDetail, mockFileBody, mockInvites, mockMe, mockMembers, mockSkills } from "./data";
+import {
+  mockDetail,
+  mockDirectories,
+  mockFileBody,
+  mockInvites,
+  mockMe,
+  mockMembers,
+  mockShares,
+  mockSkills
+} from "./data";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -18,6 +27,35 @@ export const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) =
 
   if (parts[1] === "members" && parts.length === 2 && method === "GET") {
     return json({ members: mockMembers });
+  }
+
+  if (parts[1] === "directories") {
+    if (parts.length === 2) {
+      if (method === "GET") return json({ directories: mockDirectories });
+      if (method === "POST") return json({ id: "dir-mock-new" }, 201);
+    }
+    const id = parts[2] ?? "";
+    if (parts.length === 3) {
+      if (method === "PATCH") return json({ id });
+      if (method === "DELETE") return new Response(null, { status: 204 });
+    }
+    if (parts[3] === "shares") {
+      if (parts.length === 4 && method === "GET") {
+        const shares = mockShares[id];
+        return shares ? json(shares) : json({ error: "not_found" }, 404);
+      }
+      if (parts.length === 4 && method === "POST") return json({ id: "share-mock-new" }, 201);
+      if (parts.length === 5 && method === "PATCH") return json({ id: parts[4] ?? "" });
+      if (parts.length === 5 && method === "DELETE") return new Response(null, { status: 204 });
+    }
+  }
+
+  if (parts[1] === "members" && parts.length === 3 && method === "PATCH") {
+    return json({ email: parts[2] ?? "" });
+  }
+
+  if (parts[1] === "skills" && parts.length === 3 && method === "PATCH") {
+    return json({ name: parts[2] ?? "" });
   }
 
   if (parts[1] === "members" && parts.length === 3 && method === "DELETE") {
@@ -53,7 +91,12 @@ export const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) =
 
   if (parts[1] === "skills" && parts.length === 2) {
     const q = (url.searchParams.get("query") ?? "").trim();
-    const skills = q ? mockSkills.filter((s) => (s.title + s.description).includes(q)) : mockSkills;
+    const dirId = url.searchParams.get("directoryId")?.trim() ?? "";
+    if (dirId && !mockDirectories.some((d) => d.id === dirId)) {
+      return json({ error: "フォルダが見つかりません", kind: "not_found", details: null }, 404);
+    }
+    const inDir = dirId ? mockSkills.filter((s) => s.directoryId === dirId) : mockSkills;
+    const skills = q ? inDir.filter((s) => (s.title + s.description).includes(q)) : inDir;
     return json({ skills });
   }
 

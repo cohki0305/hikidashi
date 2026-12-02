@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Result } from "@/server/lib/result";
+import type { DirectoryItem } from "@/shared/schemas/directories";
 import type { FinishPublishResult, InstallInfo, PublishTicket } from "@/shared/schemas/mcp";
 import type { SkillDetailResponse, SkillSummary } from "@/shared/schemas/skills";
 
@@ -10,7 +11,7 @@ export const PROTOCOL_VERSION = "2025-06-18";
 
 /** initialize で Claude に渡す、hikidashi の使い方の案内。 */
 export const MCP_INSTRUCTIONS =
-  "hikidashi はチームのスキルの置き場です。Claude Code では、会話の始めに ~/.claude/skills/*/.hikidashi.json を読み、check_skill_updates に渡してください。新しい版があれば、スキルの名前と新しい版を利用者に伝え、同意を得てから入れ直してください。勝手に上書きしないでください。";
+  "hikidashi はチームのスキルの置き場です。Claude Code では、会話の始めに ~/.claude/skills/*/.hikidashi.json を読み、check_skill_updates に渡してください。新しい版があれば、スキルの名前と新しい版を利用者に伝え、同意を得てから入れ直してください。勝手に上書きしないでください。スキルはフォルダで分かれています。公開先や探す場所に迷ったら、list_directories で見られるフォルダを確かめてください。";
 
 /** 入れる・公開する準備がまだできていないときに返す文言。 */
 export const MISSING_CONFIG_MESSAGE = "管理者が設定を終えていません。管理者に確かめてください。";
@@ -18,22 +19,36 @@ export const MISSING_CONFIG_MESSAGE = "管理者が設定を終えていませ�
 /** 名前で引いたスキルの最新版。 */
 export type SkillLatest = { name: string; latestVersion: number; fingerprint: string };
 
-/** ツールが使うスキルの一覧と詳細。 */
+/** ツールが使うスキルの一覧と詳細。呼び出した人が見られるものだけを返す。 */
 export type SkillCatalog = {
-  list(query: string): Promise<Result<SkillSummary[]>>;
-  show(name: string): Promise<Result<SkillDetailResponse>>;
-  latestByNames(names: readonly string[]): Promise<Result<SkillLatest[]>>;
+  listForMember(
+    email: string,
+    query: string,
+    directoryId?: string
+  ): Promise<Result<SkillSummary[]>>;
+  showForMember(email: string, name: string): Promise<Result<SkillDetailResponse>>;
+  latestByNamesForMember(email: string, names: readonly string[]): Promise<Result<SkillLatest[]>>;
+};
+
+/** 呼び出した人が見られるフォルダの一覧。 */
+export type DirectoryCatalog = {
+  listForMember(email: string): Promise<Result<DirectoryItem[]>>;
 };
 
 /** スキルを手元に入れるための口。 */
 export type InstallPort = {
-  installInfo(name: string, version?: number): Promise<Result<InstallInfo>>;
+  installInfoForMember(email: string, name: string, version?: number): Promise<Result<InstallInfo>>;
 };
 
 /** スキルを公開するための口。 */
 export type PublishPort = {
-  begin(email: string, sizeBytes: number): Promise<Result<PublishTicket>>;
-  finish(email: string, uploadId: string, note?: string): Promise<Result<FinishPublishResult>>;
+  begin(email: string, sizeBytes: number, directoryId?: string): Promise<Result<PublishTicket>>;
+  finish(
+    email: string,
+    uploadId: string,
+    note?: string,
+    directoryId?: string
+  ): Promise<Result<FinishPublishResult>>;
 };
 
 /** ツールを呼んだ人のメールアドレスと、スキルを読む・入れる・公開する口。 */
@@ -41,6 +56,7 @@ export type McpToolContext = {
   email: string;
   skills: SkillCatalog;
   install: InstallPort;
+  directories?: DirectoryCatalog;
   publish?: PublishPort;
 };
 

@@ -8,8 +8,16 @@ import {
   text,
   unique
 } from "drizzle-orm/sqlite-core";
+import { DEFAULT_DIRECTORY_ID } from "@/shared/schemas/directories";
+import { directories } from "./directories";
 
-/** スキルのメタデータ。name は SKILL.md の name で、同じ name は 1 行だけ。 */
+/**
+ * スキルのメタデータ。name は SKILL.md の name で、同じ name は 1 行だけ。
+ * directory_id は必ず 1 つのディレクトリに所属する。実 DB では D1 の `DROP TABLE skills` による
+ * `ON DELETE CASCADE` の連鎖消失を避けるため、`ALTER TABLE ADD COLUMN` とトリガーで
+ * NOT NULL と既定値の補完を保証している。将来 skills を再作成するマイグレーションを書くときは、
+ * トリガーの作り直しが必須。
+ */
 export const skills = sqliteTable(
   "skills",
   {
@@ -19,9 +27,16 @@ export const skills = sqliteTable(
     description: text("description").notNull(),
     latestVersion: integer("latest_version").notNull(),
     createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull()
+    updatedAt: text("updated_at").notNull(),
+    directoryId: text("directory_id")
+      .notNull()
+      .default(DEFAULT_DIRECTORY_ID)
+      .references(() => directories.id, { onDelete: "restrict" })
   },
-  (table) => [check("skills_latest_version_check", sql`${table.latestVersion} >= 1`)]
+  (table) => [
+    index("skills_directory_updated_at_idx").on(table.directoryId, table.updatedAt),
+    check("skills_latest_version_check", sql`${table.latestVersion} >= 1`)
+  ]
 );
 
 /** スキルの版。版ごとに zip を R2 に置き、上書きしない。 */
@@ -68,9 +83,13 @@ export const uploads = sqliteTable(
     createdBy: text("created_by").notNull(),
     status: text("status").notNull(),
     expiresAt: text("expires_at").notNull(),
-    createdAt: text("created_at").notNull()
+    createdAt: text("created_at").notNull(),
+    targetDirectoryId: text("target_directory_id").references(() => directories.id, {
+      onDelete: "set null"
+    })
   },
   (table) => [
+    index("uploads_target_directory_id_idx").on(table.targetDirectoryId),
     index("uploads_creator_expires_at_idx").on(table.createdBy, table.expiresAt),
     index("uploads_status_expires_at_idx").on(table.status, table.expiresAt),
     check("uploads_status_check", sql`${table.status} in ('pending', 'used', 'expired')`)

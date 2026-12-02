@@ -13,33 +13,39 @@ const summaries: SkillSummary[] = [
     updatedAt: "2026-10-20T00:00:00.000Z",
     author: "hanako@example.test",
     sizeBytes: 120,
-    claudeCodeOnly: false
+    claudeCodeOnly: false,
+    directoryId: "dir-1",
+    directoryPath: "全体",
+    directoryRole: "viewer"
   }
 ];
 
-function context(skills: Pick<SkillCatalog, "list">): McpToolContext {
+function context(skills: Pick<SkillCatalog, "listForMember">): McpToolContext {
   return {
     email: "member@example.test",
     skills: {
-      list: skills.list,
-      show: async () => notFound("スキルが見つかりません"),
-      latestByNames: async () => ok([])
+      listForMember: skills.listForMember,
+      showForMember: async () => notFound("スキルが見つかりません"),
+      latestByNamesForMember: async () => ok([])
     },
-    install: { installInfo: async () => notFound("使いません") }
+    install: { installInfoForMember: async () => notFound("使いません") }
   };
 }
 
 describe("list_skills", () => {
   test("query を一覧にそのまま渡し、返す欄だけを写す", async () => {
-    const calls: string[] = [];
+    const calls: unknown[][] = [];
     const skills = {
-      list: async (query: string) => {
-        calls.push(query);
+      listForMember: async (email: string, query: string, directoryId?: string) => {
+        calls.push([email, query, directoryId]);
         return ok(summaries);
       }
     };
 
-    const result = await listSkillsTool.call(context(skills), { query: "請求書" });
+    const result = await listSkillsTool.call(context(skills), {
+      query: "請求書",
+      directoryId: "dir-1"
+    });
     expect(result).toEqual({
       ok: true,
       value: {
@@ -50,19 +56,21 @@ describe("list_skills", () => {
             description: "請求書を入力する手順",
             latestVersion: 3,
             updatedAt: "2026-10-20T00:00:00.000Z",
-            claudeCodeOnly: false
+            claudeCodeOnly: false,
+            directoryId: "dir-1",
+            directoryPath: "全体"
           }
         ]
       }
     });
-    expect(calls).toEqual(["請求書"]);
+    expect(calls).toEqual([["member@example.test", "請求書", "dir-1"]]);
   });
 
   test("query が無ければ空の言葉で一覧を引く", async () => {
-    const calls: string[] = [];
+    const calls: unknown[][] = [];
     const skills = {
-      list: async (query: string) => {
-        calls.push(query);
+      listForMember: async (email: string, query: string, directoryId?: string) => {
+        calls.push([email, query, directoryId]);
         return ok([]);
       }
     };
@@ -71,12 +79,12 @@ describe("list_skills", () => {
       ok: true,
       value: { skills: [] }
     });
-    expect(calls).toEqual([""]);
+    expect(calls).toEqual([["member@example.test", "", undefined]]);
   });
 
   test("一覧を読めないときは失敗をそのまま返す", async () => {
     const failure = upstream("スキル一覧を読めませんでした");
-    const skills = { list: async () => failure };
+    const skills = { listForMember: async () => failure };
     expect(await listSkillsTool.call(context(skills), {})).toEqual(failure);
   });
 });

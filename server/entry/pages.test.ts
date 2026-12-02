@@ -40,6 +40,20 @@ describe("servePage", () => {
     }
   });
 
+  test("接続とスキル詳細の画面は 200 で画面を返す", async () => {
+    for (const path of ["/connect", "/skills/weekly-report"]) {
+      const response = await servePage(get(path), fakeAssets());
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(INDEX);
+    }
+  });
+
+  test("スキル名の無い道や深すぎる道は 404 のまま", async () => {
+    for (const path of ["/skills", "/skills/", "/skills/a/b", "/connect/x"]) {
+      expect((await servePage(get(path), fakeAssets())).status).toBe(404);
+    }
+  });
+
   test("画面の無い道は 404 で同じ画面を返す", async () => {
     const response = await servePage(get("/nope"), fakeAssets());
     expect(response.status).toBe(404);

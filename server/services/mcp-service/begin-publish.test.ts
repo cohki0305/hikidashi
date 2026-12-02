@@ -16,27 +16,27 @@ function context(publish?: Publish): McpToolContext {
   return {
     email: "member@example.test",
     skills: {
-      list: async () => ok([]),
-      show: async () => notFound("スキルが見つかりません"),
-      latestByNames: async () => ok([])
+      listForMember: async () => ok([]),
+      showForMember: async () => notFound("スキルが見つかりません"),
+      latestByNamesForMember: async () => ok([])
     },
-    install: { installInfo: async () => notFound("使いません") },
+    install: { installInfoForMember: async () => notFound("使いません") },
     ...(publish === undefined ? {} : { publish })
   };
 }
 
 describe("begin_publish", () => {
   test("アップロード先と、URL・ID を埋めた手順を返す", async () => {
-    const calls: string[] = [];
+    const calls: unknown[] = [];
     const result = await beginPublishTool.call(
       context({
-        begin: async (email) => {
-          calls.push(email);
+        begin: async (email, sizeBytes, directoryId) => {
+          calls.push({ email, sizeBytes, directoryId });
           return ok(ticket);
         },
         finish: async () => notFound("使いません")
       }),
-      { sizeBytes: 100 }
+      { sizeBytes: 100, directoryId: "dir-1" }
     );
 
     expect(result.ok).toBe(true);
@@ -47,7 +47,13 @@ describe("begin_publish", () => {
     expect(steps).toContain(ticket.uploadUrl);
     expect(steps).toContain(ticket.uploadId);
     expect(steps).toContain(String(ticket.maxBytes));
-    expect(calls).toEqual(["member@example.test"]);
+    expect(calls).toEqual([{ email: "member@example.test", sizeBytes: 100, directoryId: "dir-1" }]);
+  });
+
+  test("説明文で list_directories と directoryId の使い方を案内する", () => {
+    expect(beginPublishTool.description).toContain("list_directories");
+    expect(beginPublishTool.description).toContain("`canPublish: true`");
+    expect(beginPublishTool.description).toContain("directoryId");
   });
 
   test("公開の口が無い環境では管理者向けの文言で断る", async () => {

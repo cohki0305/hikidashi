@@ -15,9 +15,17 @@ export const checkSkillUpdatesInputSchema = z.object({
 });
 export type CheckSkillUpdatesInput = z.infer<typeof checkSkillUpdatesInputSchema>;
 
-/** MCP の list_skills が受け取る、探す言葉。 */
+/** フォルダを指す任意の ID（省略できる）。 */
+const optionalDirectoryIdSchema = z.string().min(1).max(64).optional();
+
+/** MCP の list_directories は引数を取らない。 */
+export const listDirectoriesInputSchema = z.object({});
+export type ListDirectoriesInput = z.infer<typeof listDirectoriesInputSchema>;
+
+/** MCP の list_skills が受け取る、探す言葉と絞り込むフォルダ。 */
 export const listSkillsInputSchema = z.object({
-  query: z.string().trim().max(200).optional()
+  query: z.string().trim().max(200).optional(),
+  directoryId: optionalDirectoryIdSchema
 });
 export type ListSkillsInput = z.infer<typeof listSkillsInputSchema>;
 
@@ -31,14 +39,16 @@ export type InstallSkillInput = z.infer<typeof installSkillInputSchema>;
 /** MCP の begin_publish が受け取る入力（完成した zip のバイト数）。 */
 export const MAX_UPLOAD_BYTES = 209_715_200;
 export const beginPublishInputSchema = z.object({
-  sizeBytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES)
+  sizeBytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES),
+  directoryId: optionalDirectoryIdSchema
 });
 export type BeginPublishInput = z.infer<typeof beginPublishInputSchema>;
 
 /** MCP の finish_publish が受け取る、受け皿と公開のメモ。 */
 export const finishPublishInputSchema = z.object({
   uploadId: z.string().min(1),
-  note: z.string().max(500).optional()
+  note: z.string().max(500).optional(),
+  directoryId: optionalDirectoryIdSchema
 });
 export type FinishPublishInput = z.infer<typeof finishPublishInputSchema>;
 
@@ -72,12 +82,14 @@ export const finishPublishResultSchema = z.discriminatedUnion("status", [
     version: z.number().int().positive(),
     fingerprint: z.string().min(1),
     fileCount: z.number().int().nonnegative(),
-    sizeBytes: z.number().int().nonnegative()
+    sizeBytes: z.number().int().nonnegative(),
+    directoryId: z.string().min(1)
   }),
   z.object({
     status: z.literal("unchanged"),
     name: skillNameSchema,
-    version: z.number().int().positive()
+    version: z.number().int().positive(),
+    directoryId: z.string().min(1)
   })
 ]);
 export type FinishPublishResult = z.infer<typeof finishPublishResultSchema>;

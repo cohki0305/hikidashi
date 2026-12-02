@@ -6,10 +6,10 @@ import { type ListSkillsInput, listSkillsInputSchema } from "@/shared/schemas/mc
 export const listSkillsTool: McpTool<ListSkillsInput> = {
   name: "list_skills",
   description:
-    "チームで共有しているスキルを探します。query に言葉を入れると、名前と説明で絞り込みます。",
+    "チームで共有しているスキルを探します。見られるフォルダのスキルだけが返ります。query に言葉を入れると、名前と説明で絞り込みます。directoryId にフォルダの ID（list_directories で分かります）を入れると、そのフォルダのスキルだけに絞ります。",
   input: listSkillsInputSchema,
   async call(ctx, input) {
-    const result = await ctx.skills.list(input.query ?? "");
+    const result = await ctx.skills.listForMember(ctx.email, input.query ?? "", input.directoryId);
     if (!result.ok) return result;
     return ok({
       skills: result.value.map((skill) => ({
@@ -18,7 +18,9 @@ export const listSkillsTool: McpTool<ListSkillsInput> = {
         description: skill.description,
         latestVersion: skill.latestVersion,
         updatedAt: skill.updatedAt,
-        claudeCodeOnly: skill.claudeCodeOnly
+        claudeCodeOnly: skill.claudeCodeOnly,
+        directoryId: skill.directoryId,
+        directoryPath: skill.directoryPath
       }))
     });
   }

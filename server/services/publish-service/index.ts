@@ -5,16 +5,19 @@ import { inspectSkillZip } from "@/server/lib/zip/inspect-skill";
 import type { SkillFileRepository } from "@/server/repositories/skill-file-repository";
 import type { SkillRepository } from "@/server/repositories/skill-repository";
 import type { SkillVersionRepository } from "@/server/repositories/skill-version-repository";
-import type {
-  BatchStatement,
-  UploadRepository,
-  UploadRow
-} from "@/server/repositories/upload-repository";
+import type { UploadRepository, UploadRow } from "@/server/repositories/upload-repository";
+import type { PermissionService } from "@/server/services/permission-service";
 import {
   type FinishPublishResult,
   MAX_UPLOAD_BYTES,
   type PublishTicket
 } from "@/shared/schemas/mcp";
+import {
+  authorizeOverwrite,
+  buildStatements,
+  resolveBeginTarget,
+  resolveNewSkillDirectory
+} from "./statements";
 
 /** アップロード先の署名の有効期限（30 分）。 */
 const UPLOAD_TTL_SECONDS = 1800;
@@ -22,9 +25,8 @@ const UPLOAD_TTL_SECONDS = 1800;
 const CLEANUP_LIMIT = 100;
 /** 同時公開で UNIQUE 違反になったときの文言。 */
 const CONFLICT_MESSAGE = "同時に公開されました。もう一度公開してください。";
-/** 受け皿が使えないときの文言。 */
+/** 受け皿が使えないとき・S3 の設定が無いときの文言。 */
 const EXPIRED_MESSAGE = "受け皿の期限が切れました。もう一度 begin_publish からやり直してください";
-/** S3 の設定が無いときの文言。 */
 const MISSING_CONFIG_MESSAGE = "R2 の S3 の設定が足りません";
 
 type FetchLike = (request: Request) => Promise<Response>;
@@ -34,6 +36,10 @@ export type PublishServiceDeps = {
   versions: SkillVersionRepository;
   files: SkillFileRepository;
   uploads: UploadRepository;
+  permissions: Pick<
+    PermissionService,
+    "listWritableDirectories" | "requireDirectoryRole" | "requireSkillRole"
+  >;
   bucket: R2Bucket;
   s3?: R2S3Config;
   fetchImpl?: FetchLike;
@@ -45,12 +51,21 @@ export class PublishService {
   constructor(private readonly deps: PublishServiceDeps) {}
 
   /** 受け皿を作り、アップロード用の署名付き URL を返す。 */
-  async begin(email: string, sizeBytes: number): Promise<Result<PublishTicket>> {
+  async begin(
+    email: string,
+    sizeBytes: number,
+    directoryId?: string
+  ): Promise<Result<PublishTicket>> {
     const config = this.deps.s3;
     if (config === undefined) return invalid(MISSING_CONFIG_MESSAGE, { missingConfig: true });
 
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_UPLOAD_BYTES)
       return invalid("zip のサイズは 1 バイトから 200MB までです");
+
+    // 署名付き URL を出す前に書き込み権限を確かめる（閲覧のみの人に置き場を渡さない）。
+    const target = await resolveBeginTarget(this.deps.permissions, email, directoryId);
+    if (!target.ok) return target;
+
     const uploadId = crypto.randomUUID();
     const r2Key = `uploads/${uploadId}.zip`;
     const createdAt = (this.deps.now ?? (() => new Date()))().toISOString();
@@ -70,7 +85,8 @@ export class PublishService {
       r2Key,
       createdBy: email,
       expiresAt,
-      createdAt
+      createdAt,
+      targetDirectoryId: target.value
     });
     if (!inserted.ok) return inserted;
 
@@ -81,7 +97,8 @@ export class PublishService {
   async finish(
     email: string,
     uploadId: string,
-    note?: string
+    note?: string,
+    directoryId?: string
   ): Promise<Result<FinishPublishResult>> {
     const config = this.deps.s3;
     if (config === undefined) return invalid(MISSING_CONFIG_MESSAGE, { missingConfig: true });
@@ -104,19 +121,29 @@ export class PublishService {
     const versionKey = `versions/${versionId}.zip`;
     const copied = await copyObject(config, upload.r2Key, versionKey, this.deps.fetchImpl ?? fetch);
     if (!copied.ok) return copied;
-    const result = await this.registerCopy(email, upload, versionId, versionKey, now(), note);
+    const result = await this.registerCopy({
+      email,
+      upload,
+      versionId,
+      versionKey,
+      date: now(),
+      note,
+      directoryId
+    });
     if (!result.ok || result.value.status === "unchanged") await this.deleteObject(versionKey);
     return result;
   }
 
-  private async registerCopy(
-    email: string,
-    upload: UploadRow,
-    versionId: string,
-    versionKey: string,
-    date: Date,
-    note?: string
-  ): Promise<Result<FinishPublishResult>> {
+  private async registerCopy(input: {
+    email: string;
+    upload: UploadRow;
+    versionId: string;
+    versionKey: string;
+    date: Date;
+    note?: string;
+    directoryId?: string;
+  }): Promise<Result<FinishPublishResult>> {
+    const { email, upload, versionId, versionKey, date, note } = input;
     const source = await r2RangeSource(this.deps.bucket, versionKey);
     if (!source.ok) return source;
     if (source.value.size > MAX_UPLOAD_BYTES) return invalid("zip が大きすぎます（200MB まで）");
@@ -128,6 +155,27 @@ export class PublishService {
     if (!skillResult.ok) return skillResult;
     const existing = skillResult.value;
 
+    // 公開の直前に最新の権限で確かめ直す（begin 後の共有解除・降格・フォルダ削除に備える）。
+    let targetDirectory: string;
+    if (existing === null) {
+      const resolved = await resolveNewSkillDirectory(
+        this.deps.permissions,
+        email,
+        input.directoryId ?? upload.targetDirectoryId
+      );
+      if (!resolved.ok) return resolved;
+      targetDirectory = resolved.value;
+    } else {
+      const allowed = await authorizeOverwrite(
+        this.deps.permissions,
+        email,
+        existing,
+        input.directoryId ?? upload.targetDirectoryId ?? undefined
+      );
+      if (!allowed.ok) return allowed;
+      targetDirectory = existing.directoryId;
+    }
+
     const latestResult =
       existing === null
         ? ok(null)
@@ -136,14 +184,14 @@ export class PublishService {
     const latest = latestResult.value;
 
     if (latest !== null && latest.fingerprint === skill.fingerprint) {
-      return this.unchanged(upload.id, upload.r2Key, skill.name, latest.version);
+      return this.unchanged(upload.id, upload.r2Key, skill.name, latest.version, targetDirectory);
     }
 
     const skillId = existing?.id ?? crypto.randomUUID();
     const version = (existing?.latestVersion ?? 0) + 1;
     const createdAt = date.toISOString();
 
-    const statements = this.buildStatements({
+    const statements = buildStatements(this.deps, {
       skillId,
       versionId,
       version,
@@ -151,6 +199,7 @@ export class PublishService {
       createdAt,
       publishedBy: email,
       note: note ?? null,
+      directoryId: targetDirectory,
       existing,
       skill
     });
@@ -170,7 +219,8 @@ export class PublishService {
       version,
       fingerprint: skill.fingerprint,
       fileCount: skill.fileCount,
-      sizeBytes: skill.sizeBytes
+      sizeBytes: skill.sizeBytes,
+      directoryId: targetDirectory
     });
   }
 
@@ -198,13 +248,14 @@ export class PublishService {
     uploadId: string,
     r2Key: string,
     name: string,
-    version: number
+    version: number,
+    directoryId: string
   ): Promise<Result<FinishPublishResult>> {
     const marked = await this.deps.uploads.markUsedIfPending(uploadId);
     if (!marked.ok) return marked;
     if (!marked.value) return invalid(EXPIRED_MESSAGE);
     await this.deleteObject(r2Key);
-    return ok({ status: "unchanged", name, version });
+    return ok({ status: "unchanged", name, version, directoryId });
   }
   private async head(upload: UploadRow): Promise<Result<number | null>> {
     try {
@@ -220,80 +271,5 @@ export class PublishService {
     } catch {
       return;
     }
-  }
-
-  private buildStatements(input: {
-    skillId: string;
-    versionId: string;
-    version: number;
-    versionKey: string;
-    createdAt: string;
-    publishedBy: string;
-    note: string | null;
-    existing: { id: string } | null;
-    skill: {
-      name: string;
-      title: string;
-      description: string;
-      fingerprint: string;
-      fileCount: number;
-      sizeBytes: number;
-      files: { path: string; sizeBytes: number; isText: boolean; zipOffset: number }[];
-    };
-  }): BatchStatement[] {
-    const { skill, existing } = input;
-    const statements: BatchStatement[] = [];
-
-    if (existing === null) {
-      statements.push(
-        this.deps.skills.insertStatement({
-          id: input.skillId,
-          name: skill.name,
-          title: skill.title,
-          description: skill.description,
-          latestVersion: input.version,
-          createdAt: input.createdAt,
-          updatedAt: input.createdAt
-        })
-      );
-    } else {
-      statements.push(
-        this.deps.skills.updateStatement(existing.id, {
-          title: skill.title,
-          description: skill.description,
-          latestVersion: input.version,
-          updatedAt: input.createdAt
-        })
-      );
-    }
-
-    statements.push(
-      this.deps.versions.insertStatement({
-        id: input.versionId,
-        skillId: input.skillId,
-        version: input.version,
-        fingerprint: skill.fingerprint,
-        sizeBytes: skill.sizeBytes,
-        fileCount: skill.fileCount,
-        note: input.note,
-        publishedBy: input.publishedBy,
-        r2Key: input.versionKey,
-        createdAt: input.createdAt
-      })
-    );
-
-    statements.push(
-      ...this.deps.files.insertStatements(
-        skill.files.map((file) => ({
-          versionId: input.versionId,
-          path: file.path,
-          sizeBytes: file.sizeBytes,
-          isText: file.isText,
-          zipOffset: file.zipOffset
-        }))
-      )
-    );
-
-    return statements;
   }
 }

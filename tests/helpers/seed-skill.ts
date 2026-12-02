@@ -1,6 +1,7 @@
 import type { SkillDb } from "@/server/db";
 import { skillFiles, skills, skillVersions } from "@/server/db/schema";
 import { type RangeSource, readCentralDirectory } from "@/server/lib/zip";
+import { DEFAULT_DIRECTORY_ID } from "@/shared/schemas/directories";
 import { type MakeZipEntry, makeZip } from "./make-zip";
 
 /** R2 の範囲読み出しの記録。プレビューが zip 全体を読んでいないことの確認に使う。 */
@@ -94,6 +95,8 @@ export type SeedSkillOptions = {
   publishedBy?: string;
   /** 一覧の並びを決めるテスト用。既定は現在時刻。 */
   updatedAt?: string;
+  /** 所属ディレクトリ。既定は既定ディレクトリ。 */
+  directoryId?: string;
 };
 
 export type SeededSkill = { skillId: string; versions: number[] };
@@ -117,6 +120,7 @@ export async function seedSkill(
       name: options.name,
       title: options.title,
       description: `${options.title}の説明`,
+      directoryId: options.directoryId ?? DEFAULT_DIRECTORY_ID,
       latestVersion: versionCount,
       createdAt,
       updatedAt

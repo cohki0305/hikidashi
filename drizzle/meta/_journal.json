@@ -29,6 +29,20 @@
       "when": 1794450056436,
       "tag": "0003_bind_oauth_resource",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796117192132,
+      "tag": "0004_directories_sharing",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796173039827,
+      "tag": "0005_expire_uploads_on_directory_delete",
+      "breakpoints": true
     }
   ]
 }

@@ -1,13 +1,13 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { failure } from "@/server/lib/http";
-import { notFound } from "@/server/lib/result";
+import { invalid, notFound } from "@/server/lib/result";
 import type { MemberService } from "@/server/services/member-service";
 
 /** メンバーと招待の入口が使う Service の口。実体は bootstrap が組み立てて注入する。 */
 export type MemberServicePort = Pick<
   MemberService,
-  "list" | "remove" | "redeem" | "createInvite" | "listInvites" | "revokeInvite"
+  "list" | "remove" | "updateRole" | "redeem" | "createInvite" | "listInvites" | "revokeInvite"
 >;
 
 export type MembersEnv = { Variables: { memberService: MemberServicePort } };
@@ -25,4 +25,10 @@ export function provideMemberService(service?: MemberServicePort) {
 export function notFoundOnInvalid(result: { success: boolean }, c: Context) {
   if (result.success) return;
   return failure(c, notFound("入力が正しくありません"));
+}
+
+/** 本文の検証失敗を 400 に写す。 */
+export function invalidOnBadBody(result: { success: boolean }, c: Context) {
+  if (result.success) return;
+  return failure(c, invalid("入力が正しくありません"));
 }

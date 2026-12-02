@@ -9,11 +9,11 @@ function context(publish?: Publish): McpToolContext {
   return {
     email: "member@example.test",
     skills: {
-      list: async () => ok([]),
-      show: async () => notFound("スキルが見つかりません"),
-      latestByNames: async () => ok([])
+      listForMember: async () => ok([]),
+      showForMember: async () => notFound("スキルが見つかりません"),
+      latestByNamesForMember: async () => ok([])
     },
-    install: { installInfo: async () => notFound("使いません") },
+    install: { installInfoForMember: async () => notFound("使いません") },
     ...(publish === undefined ? {} : { publish })
   };
 }
@@ -33,27 +33,42 @@ describe("finish_publish", () => {
       version: 4,
       fingerprint: "fp-4",
       fileCount: 2,
+      directoryId: "dir-1",
       sizeBytes: 300
     };
     const calls: unknown[] = [];
     const result = await finishPublishTool.call(
       context(
-        publishWith(async (email, uploadId, note) => {
-          calls.push({ email, uploadId, note });
+        publishWith(async (email, uploadId, note, directoryId) => {
+          calls.push({ email, uploadId, note, directoryId });
           return ok(published);
         })
       ),
-      { uploadId: "upload-1", note: "説明を直しました" }
+      { uploadId: "upload-1", note: "説明を直しました", directoryId: "dir-1" }
     );
 
     expect(result).toEqual({ ok: true, value: published });
     expect(calls).toEqual([
-      { email: "member@example.test", uploadId: "upload-1", note: "説明を直しました" }
+      {
+        email: "member@example.test",
+        uploadId: "upload-1",
+        note: "説明を直しました",
+        directoryId: "dir-1"
+      }
     ]);
   });
 
+  test("説明文で候補が返ったときの再実行方法を案内する", () => {
+    expect(finishPublishTool.description).toContain("同じ `uploadId` に `directoryId` を添えて");
+  });
+
   test("最新版と同じ中身なら変更なしを返す", async () => {
-    const unchanged = { status: "unchanged" as const, name: "invoice-entry", version: 4 };
+    const unchanged = {
+      status: "unchanged" as const,
+      name: "invoice-entry",
+      version: 4,
+      directoryId: "dir-1"
+    };
     const result = await finishPublishTool.call(context(publishWith(async () => ok(unchanged))), {
       uploadId: "upload-1"
     });

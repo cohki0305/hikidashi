@@ -18,24 +18,26 @@ const info: InstallInfo = {
   expiresInSeconds: 600
 };
 
-function context(installInfo: McpToolContext["install"]["installInfo"]): McpToolContext {
+function context(
+  installInfoForMember: McpToolContext["install"]["installInfoForMember"]
+): McpToolContext {
   return {
     email: "member@example.test",
     skills: {
-      list: async () => ok([]),
-      show: async () => notFound("スキルが見つかりません"),
-      latestByNames: async () => ok([])
+      listForMember: async () => ok([]),
+      showForMember: async () => notFound("スキルが見つかりません"),
+      latestByNamesForMember: async () => ok([])
     },
-    install: { installInfo }
+    install: { installInfoForMember }
   };
 }
 
 describe("install_skill", () => {
   test("ダウンロード URL と目印、Claude Code と claude.ai の手順を返す", async () => {
-    const calls: { name: string; version?: number }[] = [];
+    const calls: { email: string; name: string; version?: number }[] = [];
     const result = await installSkillTool.call(
-      context(async (name, version) => {
-        calls.push({ name, version });
+      context(async (email, name, version) => {
+        calls.push({ email, name, version });
         return ok(info);
       }),
       { name: "invoice-entry", version: 3 }
@@ -58,20 +60,22 @@ describe("install_skill", () => {
     expect(steps).toContain(info.downloadUrl);
     expect(steps).toContain("invoice-entry");
     expect(steps).toContain("claude.ai");
-    expect(calls).toEqual([{ name: "invoice-entry", version: 3 }]);
+    expect(calls).toEqual([{ email: "member@example.test", name: "invoice-entry", version: 3 }]);
   });
 
   test("版を省略したときはそのままサービスへ渡す", async () => {
-    const calls: { name: string; version?: number }[] = [];
+    const calls: { email: string; name: string; version?: number }[] = [];
     await installSkillTool.call(
-      context(async (name, version) => {
-        calls.push({ name, version });
+      context(async (email, name, version) => {
+        calls.push({ email, name, version });
         return ok(info);
       }),
       { name: "invoice-entry" }
     );
 
-    expect(calls).toEqual([{ name: "invoice-entry", version: undefined }]);
+    expect(calls).toEqual([
+      { email: "member@example.test", name: "invoice-entry", version: undefined }
+    ]);
   });
 
   test("Claude Code 専用のスキルには claude.ai の手順を出さない", async () => {
@@ -113,6 +117,14 @@ describe("install_skill", () => {
         }
       )
     ).toEqual(failure);
+  });
+
+  test("権限外のスキルは「見つかりません」を返し、存在を明かさない", async () => {
+    const result = await installSkillTool.call(
+      context(async () => notFound("スキルが見つかりません")),
+      { name: "secret-skill" }
+    );
+    expect(result).toEqual({ ok: false, kind: "not_found", message: "スキルが見つかりません" });
   });
 
   test("S3 の設定が無いときは管理者向けの文言で断る", async () => {

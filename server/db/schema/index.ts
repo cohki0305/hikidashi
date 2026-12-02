@@ -1,3 +1,5 @@
+export * from "./directories";
+export { directories, directoryShares } from "./directories";
 export * from "./members";
 export { inviteLinks, members } from "./members";
 export * from "./oauth";
@@ -11,6 +13,7 @@ export {
 export * from "./skills";
 export { skillFiles, skills, skillVersions, uploads } from "./skills";
 
+import { directories, directoryShares } from "./directories";
 import { inviteLinks, members } from "./members";
 import {
   oauthAccessTokens,
@@ -33,5 +36,7 @@ export const schema = {
   oauthAccessTokens,
   oauthUsedRefreshTokens,
   members,
-  inviteLinks
+  inviteLinks,
+  directories,
+  directoryShares
 };

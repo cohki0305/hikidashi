@@ -62,7 +62,8 @@ function fakeMemberService(
       return options.revokeResult ?? ok(undefined);
     },
     list: async () => ok([]),
-    remove: async () => ok(undefined)
+    remove: async () => ok(undefined),
+    updateRole: async () => ok(undefined)
   };
   return { calls, service };
 }

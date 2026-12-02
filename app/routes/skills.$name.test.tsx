@@ -41,8 +41,9 @@ describe("スキルの詳細", () => {
     expect(
       screen.getByText("会議の文字起こしから、決まったこと・宿題・期限を表にまとめる。")
     ).toBeTruthy();
-    expect(screen.getByText("suzuki@example.com ・ 第3版 ・ 11月10日に更新")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "← スキル一覧" })).toBeTruthy();
+    expect(screen.getByText("suzuki ・ 11月10日 ・ 第3版")).toBeTruthy();
+    const back = screen.getByRole("link", { name: "← 全体 にもどる" });
+    expect(back.getAttribute("href")).toBe("/?dir=dir-mock-default");
   });
 
   function recordingFetch(urls: string[]): typeof fetch {
@@ -93,5 +94,105 @@ describe("スキルの詳細", () => {
     await waitFor(() =>
       expect(screen.getByText("読み込めませんでした。時間をおいて開き直してください")).toBeTruthy()
     );
+  });
+  function folderFetch(
+    role: "viewer" | "editor",
+    calls: { method: string; url: string; body?: string }[]
+  ) {
+    const dirs = [
+      {
+        id: "dir-mock-default",
+        name: "全体",
+        description: "",
+        parentId: null,
+        depth: 0,
+        isDefault: true,
+        path: "全体",
+        role,
+        skillCount: 3
+      },
+      {
+        id: "dir-sales",
+        name: "営業",
+        description: "",
+        parentId: "dir-mock-default",
+        depth: 1,
+        isDefault: false,
+        path: "全体/営業",
+        role,
+        skillCount: 0
+      }
+    ];
+    return (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ method, url, body: init?.body ? String(init.body) : undefined });
+      if (url.endsWith("/api/directories")) {
+        return new Response(JSON.stringify({ directories: dirs }), {
+          headers: { "content-type": "application/json" }
+        });
+      }
+      if (method === "PATCH")
+        return new Response(JSON.stringify({}), {
+          headers: { "content-type": "application/json" }
+        });
+      if (url.endsWith("/api/skills/minutes-summary")) {
+        const res = await mockFetch(input, init);
+        const body = (await res.json()) as { skill: Record<string, unknown> };
+        body.skill.directoryRole = role;
+        return new Response(JSON.stringify(body), {
+          headers: { "content-type": "application/json" }
+        });
+      }
+      return mockFetch(input, init);
+    }) as typeof fetch;
+  }
+
+  test("場所の行がフォルダ選択へのリンクになる", async () => {
+    renderPage("minutes-summary", folderFetch("viewer", []));
+    const link = await screen.findByRole("link", { name: "全体" });
+    expect(link.getAttribute("href")).toBe("/?dir=dir-mock-default");
+    expect(screen.getByText("場所")).toBeTruthy();
+  });
+
+  test("見るだけでは「移動する」を出さない", async () => {
+    renderPage("minutes-summary", folderFetch("viewer", []));
+    await screen.findByRole("heading", { name: "議事録まとめ" });
+    expect(screen.queryByRole("button", { name: "移動する" })).toBeNull();
+  });
+
+  test("公開もできる人は移動でき、移したあと取り直す", async () => {
+    const calls: { method: string; url: string; body?: string }[] = [];
+    renderPage("minutes-summary", folderFetch("editor", calls));
+    fireEvent.click(await screen.findByRole("button", { name: "移動する" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /営業/ }));
+    expect(screen.getByText(/営業 を使える人に見えるようになります/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "営業 に移動" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch?.url).toContain("/api/skills/minutes-summary");
+    expect(JSON.parse(patch?.body ?? "{}")).toEqual({ directoryId: "dir-sales" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const gets = calls.filter(
+      (c) => c.method === "GET" && c.url.endsWith("/api/skills/minutes-summary")
+    );
+    expect(gets.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("移動に失敗したらサーバーの文言を出す", async () => {
+    const base = folderFetch("editor", []);
+    const failing = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH")
+        return new Response(JSON.stringify({ error: "ここには移せません" }), {
+          status: 403,
+          headers: { "content-type": "application/json" }
+        });
+      return base(input, init);
+    }) as typeof fetch;
+    renderPage("minutes-summary", failing);
+    fireEvent.click(await screen.findByRole("button", { name: "移動する" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /営業/ }));
+    fireEvent.click(screen.getByRole("button", { name: "営業 に移動" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("ここには移せません");
   });
 });

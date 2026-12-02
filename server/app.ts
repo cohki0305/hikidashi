@@ -3,6 +3,10 @@ import { createMiddleware } from "hono/factory";
 import { healthRoutes } from "@/server/api/health";
 import { createMcpRoutes, type McpServicePort } from "@/server/api/mcp";
 import { createOAuthRoutes, type OAuthServicePort } from "@/server/api/oauth";
+import {
+  createDirectoryRoutes,
+  type DirectoryServicePort
+} from "@/server/api/protected/directories";
 import { createInviteRoutes, type MemberServicePort } from "@/server/api/protected/invites";
 import { meRoutes } from "@/server/api/protected/me";
 import { createMemberRoutes } from "@/server/api/protected/members";
@@ -16,6 +20,7 @@ import { failure } from "@/server/lib/http";
 import { forbidden, notFound } from "@/server/lib/result";
 import { requireAccess } from "@/server/middleware/require-access";
 import { requireMember } from "@/server/middleware/require-member";
+import type { MemberRole } from "@/shared/schemas/members";
 
 export type AppDeps = {
   logError: (message: string, context: Record<string, unknown>) => void;
@@ -29,6 +34,10 @@ export type AppDeps = {
   mcp?: Partial<McpServicePort>;
   /** メンバー判定。無ければ誰もメンバーでない（fail closed）。 */
   isMember?: (email: string) => Promise<boolean>;
+  /** メンバーの役割。無ければ誰も役割を持たない（fail closed）。 */
+  getMemberRole?: (email: string) => Promise<MemberRole | null>;
+  /** ディレクトリの Service。無ければ入口を 404 で塞ぐ（fail closed）。 */
+  directoryService?: DirectoryServicePort;
   /** 招待リンクの引き換え。無ければ入口を 404 で塞ぐ。 */
   memberService?: MemberServicePort;
   /** 認可サーバーの issuer。無ければ OAuth と MCP の入口を載せない（fail closed）。 */
@@ -46,6 +55,7 @@ const MEMBER_EXEMPT_ROUTES: ReadonlySet<string> = new Set([
 export function createApp(deps: AppDeps) {
   const verifyAccess = requireAccess(deps.accessVerifier ?? denyAccess);
   const isMember = deps.isMember ?? (async () => false);
+  const getMemberRole = deps.getMemberRole ?? (async () => null);
   const memberOnly = requireMember(isMember);
   const memberUnlessExempt = createMiddleware(async (c, next) => {
     const pathname = new URL(c.req.url).pathname.replace(/\/+$/, "") || "/";
@@ -66,9 +76,11 @@ export function createApp(deps: AppDeps) {
     .use("/api/*", memberUnlessExempt)
     .use("/api/me", async (c, next) => {
       c.set("isMember", isMember);
+      c.set("getMemberRole", getMemberRole);
       await next();
     })
     .route("/api", createSkillRoutes(deps.skillService))
+    .route("/api", createDirectoryRoutes(deps.directoryService))
     .route("/api", createMemberRoutes(deps.memberService))
     .route("/api", meRoutes)
     .route("/api/invites", createInviteRoutes(deps.memberService))

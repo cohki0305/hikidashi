@@ -121,6 +121,38 @@ describe("sendRequest", () => {
     if (!failed.ok) expect(failed.kind).toBe("upstream");
   });
 
+  test("409 は conflict としてサーバーの error 文言を保持する", async () => {
+    const result = await sendRequest("DELETE", "/api/directories/d1", {
+      fetchImpl: fakeFetch(409, { error: "フォルダにスキルが残っています" })
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.kind).toBe("conflict");
+      expect(result.message).toBe("フォルダにスキルが残っています");
+    }
+  });
+
+  test("409 で本文が読めなければ既定の文言にする", async () => {
+    const impl = (async () => new Response("x", { status: 409 })) as unknown as typeof fetch;
+    const result = await sendRequest("POST", "/api/x", { fetchImpl: impl });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.kind).toBe("conflict");
+      expect(result.message.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("400 は invalid でサーバーの error 文言を保持する", async () => {
+    const result = await sendRequest("POST", "/api/x", {
+      fetchImpl: fakeFetch(400, { error: "同じ名前のフォルダがあります" })
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.kind).toBe("invalid");
+      expect(result.message).toBe("同じ名前のフォルダがあります");
+    }
+  });
+
   test("通信に失敗すると upstream を返す", async () => {
     const failing = (async () => {
       throw new TypeError("network");
@@ -157,5 +189,36 @@ describe("postJson", () => {
     );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.kind).toBe("upstream");
+  });
+});
+
+describe("403 / 404 のサーバー文言", () => {
+  const textFetch = (status: number, text: string) =>
+    (async () => new Response(text, { status })) as unknown as typeof fetch;
+
+  test("getJson は error 文言を保持し、無い・壊れているときは既定文言にする", async () => {
+    const r404 = await getJson("/api/x", schema, fakeFetch(404, { error: "フォルダがありません" }));
+    expect(r404).toEqual({ ok: false, kind: "not_found", message: "フォルダがありません" });
+    const r403 = await getJson("/api/x", schema, fakeFetch(403, { error: "権限がありません" }));
+    expect(r403).toEqual({ ok: false, kind: "forbidden", message: "権限がありません" });
+    const e404 = await getJson("/api/x", schema, fakeFetch(404, {}));
+    expect(e404.ok === false && e404.message).toBe("見つかりませんでした");
+    const e403 = await getJson("/api/x", schema, textFetch(403, "<html>"));
+    expect(e403.ok === false && e403.kind === "forbidden" && e403.message).toBe("許可がありません");
+  });
+
+  test("sendRequest は error 文言を保持し、無い・壊れているときは既定文言にする", async () => {
+    const r404 = await sendRequest("DELETE", "/api/x", {
+      fetchImpl: fakeFetch(404, { error: "共有が見つかりません" })
+    });
+    expect(r404).toEqual({ ok: false, kind: "not_found", message: "共有が見つかりません" });
+    const r403 = await sendRequest("POST", "/api/x", {
+      fetchImpl: fakeFetch(403, { error: "共有を管理できません" })
+    });
+    expect(r403).toEqual({ ok: false, kind: "forbidden", message: "共有を管理できません" });
+    const e404 = await sendRequest("DELETE", "/api/x", { fetchImpl: fakeFetch(404, {}) });
+    expect(e404.ok === false && e404.message).toBe("見つかりませんでした");
+    const e403 = await sendRequest("DELETE", "/api/x", { fetchImpl: textFetch(403, "nope") });
+    expect(e403.ok === false && e403.message).toBe("許可がありません");
   });
 });

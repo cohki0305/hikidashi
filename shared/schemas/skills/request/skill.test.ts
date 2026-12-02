@@ -3,7 +3,8 @@ import {
   previewQuerySchema,
   skillListQuerySchema,
   skillNameParamsSchema,
-  skillVersionParamsSchema
+  skillVersionParamsSchema,
+  updateSkillSchema
 } from "./skill";
 
 describe("skillNameParamsSchema", () => {
@@ -33,6 +34,20 @@ describe("skillVersionParamsSchema", () => {
 describe("skillListQuerySchema", () => {
   test("query が無ければ空文字にする", () => {
     expect(skillListQuerySchema.parse({})).toEqual({ query: "" });
+  });
+
+  test("directoryId を任意で受け取り、空や長すぎる値を弾く", () => {
+    expect(skillListQuerySchema.parse({ directoryId: "d1" }).directoryId).toBe("d1");
+    expect(skillListQuerySchema.safeParse({ directoryId: "" }).success).toBe(false);
+    expect(skillListQuerySchema.safeParse({ directoryId: "a".repeat(65) }).success).toBe(false);
+  });
+});
+
+describe("updateSkillSchema", () => {
+  test("移動先の directoryId が要る", () => {
+    expect(updateSkillSchema.safeParse({ directoryId: "d1" }).success).toBe(true);
+    expect(updateSkillSchema.safeParse({}).success).toBe(false);
+    expect(updateSkillSchema.safeParse({ directoryId: "" }).success).toBe(false);
   });
 });
 

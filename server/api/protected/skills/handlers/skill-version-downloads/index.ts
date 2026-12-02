@@ -11,7 +11,9 @@ export const index = factory.createHandlers(
   async (c) => {
     const { skillName, version } = c.req.valid("param");
 
-    const result = await c.get("skillService").installInfo(skillName, version);
+    const result = await c
+      .get("skillService")
+      .installInfoForMember(c.var.email, skillName, version);
     if (!result.ok) {
       // 署名の設定が欠けているときだけ、zip を Worker で流す道に戻さず 503 で閉じる。
       return result.kind === "upstream" && result.details?.missingConfig === true

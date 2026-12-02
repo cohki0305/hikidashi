@@ -1,10 +1,16 @@
 import { z } from "zod";
 
+/** 組織内のロール。admin は管理者、member は一般メンバー。 */
+export const MEMBER_ROLES = ["admin", "member"] as const;
+export const memberRoleSchema = z.enum(MEMBER_ROLES);
+export type MemberRole = z.infer<typeof memberRoleSchema>;
+
 /** メンバー一覧に出す 1 人分。 */
 export const memberSchema = z.object({
   email: z.email(),
   joinedAt: z.iso.datetime(),
-  isOwner: z.boolean()
+  isOwner: z.boolean(),
+  role: memberRoleSchema.default("member")
 });
 export type MemberItem = z.infer<typeof memberSchema>;
 
@@ -53,8 +59,6 @@ export {
   joinInviteRequestSchema,
   joinInviteRequestSchema as redeemInviteRequestSchema
 } from "./members/request/invite";
-export type { MemberEmailParams } from "./members/request/member";
-export { memberEmailParamsSchema } from "./members/request/member";
 
 /** 招待リンクを使った結果。joined は今回入れたら true。 */
 export const redeemInviteResponseSchema = z.object({

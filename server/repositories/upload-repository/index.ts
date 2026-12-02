@@ -15,6 +15,7 @@ export type NewUpload = {
   createdBy: string;
   expiresAt: string;
   createdAt: string;
+  targetDirectoryId?: string | null;
 };
 
 type BatchableDb = SkillDb & {
@@ -65,8 +66,8 @@ export class UploadRepository {
     try {
       // 件数確認と発行を 1 文にまとめ、並行する要求にも同じ上限を適用する。
       const result = await this.db.run(sql`
-        INSERT INTO uploads (id, r2_key, created_by, expires_at, created_at, status)
-        SELECT ${input.id}, ${input.r2Key}, ${input.createdBy}, ${input.expiresAt}, ${input.createdAt}, 'pending'
+        INSERT INTO uploads (id, r2_key, created_by, expires_at, created_at, status, target_directory_id)
+        SELECT ${input.id}, ${input.r2Key}, ${input.createdBy}, ${input.expiresAt}, ${input.createdAt}, 'pending', ${input.targetDirectoryId ?? null}
         WHERE (SELECT count(*) FROM uploads WHERE created_by = ${input.createdBy}
           AND expires_at > ${input.createdAt}) < 10
       `);
@@ -80,7 +81,11 @@ export class UploadRepository {
 
   /** pending の受け皿を作る文。batch に混ぜるときに使う。 */
   insertPendingStatement(input: NewUpload): BatchStatement {
-    return this.db.insert(uploads).values({ ...input, status: "pending" });
+    return this.db.insert(uploads).values({
+      ...input,
+      targetDirectoryId: input.targetDirectoryId ?? null,
+      status: "pending"
+    });
   }
 
   /** pending かつ期限切れの受け皿を古い順に返す。 */
