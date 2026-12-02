@@ -8,8 +8,7 @@ import {
 } from "@/app/components/directories/access-labels";
 import { FolderModal } from "@/app/components/directories/folder-modal";
 import { DeleteSkillModal } from "@/app/components/skills/delete-skill-modal";
-import { FilePreview } from "@/app/components/skills/file-preview";
-import { FileTree } from "@/app/components/skills/file-tree";
+import { FileBrowser } from "@/app/components/skills/file-browser";
 import { InstallPanel } from "@/app/components/skills/install-panel";
 import { VersionHistory } from "@/app/components/skills/version-history";
 import { PageShell } from "@/app/components/ui/page-shell";
@@ -52,13 +51,7 @@ function FolderIcon() {
   );
 }
 
-const verticalLine = {
-  width: 1,
-  height: 16,
-  background: "var(--color-border-input)"
-} as const;
-
-/** スキル 1 件の詳細の画面。左にファイルと版の履歴、右に「手元に入れる」を出す。 */
+/** スキル 1 件の詳細の画面。概要の下に「手元に入れる」、ファイルブラウザ、版の履歴の順で出す。 */
 export function SkillDetailPage({ name }: { name: string }) {
   const me = useMe();
   const skill = useSkill(name);
@@ -170,7 +163,7 @@ export function SkillDetailPage({ name }: { name: string }) {
   });
 
   return (
-    <PageShell current="skills" email={email}>
+    <PageShell current="skills" email={email} maxWidth={1240}>
       <BackLink
         label={`← ${folderName} にもどる`}
         href={`/?dir=${encodeURIComponent(info.directoryId)}`}
@@ -181,11 +174,8 @@ export function SkillDetailPage({ name }: { name: string }) {
           {info.description}
         </p>
         <div
+          className="skill-meta"
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 10,
             fontSize: 14,
             color: "var(--color-text-muted)"
           }}
@@ -210,8 +200,7 @@ export function SkillDetailPage({ name }: { name: string }) {
             ))}
           </nav>
           {canMove && (
-            <>
-              <span aria-hidden="true" style={verticalLine} />
+            <span className="skill-meta__item">
               <button
                 type="button"
                 style={{
@@ -233,11 +222,10 @@ export function SkillDetailPage({ name }: { name: string }) {
               >
                 移動する
               </button>
-            </>
+            </span>
           )}
           {canDelete && (
-            <>
-              <span aria-hidden="true" style={verticalLine} />
+            <span className="skill-meta__item">
               <button
                 type="button"
                 style={{
@@ -258,10 +246,9 @@ export function SkillDetailPage({ name }: { name: string }) {
               >
                 削除する
               </button>
-            </>
+            </span>
           )}
-          <span aria-hidden="true" style={verticalLine} />
-          <span>
+          <span className="skill-meta__item">
             {`${displayName(info.author)} ・ ${formatDate(info.updatedAt)} ・ 第${info.latestVersion}版`}
           </span>
         </div>
@@ -290,42 +277,21 @@ export function SkillDetailPage({ name }: { name: string }) {
         )}
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
-        <div
-          style={{
-            flex: "999 1 560px",
-            minWidth: 0,
-            display: "flex",
-            flexDirection: "column",
-            gap: 24
-          }}
-        >
-          <section
-            style={{
-              background: "var(--color-surface)",
-              border: "1px solid var(--color-border)",
-              borderRadius: 12,
-              overflow: "hidden"
-            }}
-          >
-            <FileTree files={files} selected={selectedPath} onSelect={setPicked} />
-            <div style={{ borderTop: "1px solid var(--color-border)" }}>
-              <FilePreview
-                file={selected}
-                content={fileContent.data}
-                isPending={fileContent.isPending}
-              />
-            </div>
-          </section>
-          <VersionHistory versions={versions} />
-        </div>
-        <InstallPanel
-          name={info.name}
-          title={info.title}
-          version={info.latestVersion}
-          claudeCodeOnly={info.claudeCodeOnly}
-        />
-      </div>
+      <InstallPanel
+        name={info.name}
+        title={info.title}
+        version={info.latestVersion}
+        claudeCodeOnly={info.claudeCodeOnly}
+      />
+      <FileBrowser
+        files={files}
+        selectedPath={selectedPath}
+        onSelect={setPicked}
+        selected={selected}
+        content={fileContent.data}
+        isPending={fileContent.isPending}
+      />
+      <VersionHistory versions={versions} />
     </PageShell>
   );
 }

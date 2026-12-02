@@ -9,11 +9,17 @@ type InstallPanelProps = {
 
 type Tab = "code" | "web";
 
-const textStyle = { margin: 0, color: "var(--color-text-sub)", lineHeight: 1.7 } as const;
+const textStyle = {
+  margin: 0,
+  color: "var(--color-text-sub)",
+  fontSize: 14,
+  lineHeight: 1.6
+} as const;
 
 function segmentStyle(on: boolean) {
   return {
-    minHeight: 40,
+    minHeight: 44,
+    padding: "0 16px",
     border: 0,
     borderRadius: 6,
     background: on ? "var(--color-surface)" : "transparent",
@@ -42,25 +48,24 @@ export function InstallPanel({ name, title, version, claudeCodeOnly }: InstallPa
   };
 
   return (
-    <aside
+    <section
+      className="install-bar"
+      aria-labelledby="install-bar-heading"
       style={{
-        flex: "1 1 320px",
         minWidth: 0,
         background: "var(--color-surface)",
         border: "1px solid var(--color-border)",
         borderRadius: 12,
-        padding: 24,
-        display: "flex",
-        flexDirection: "column",
-        gap: 16
+        padding: "16px 20px"
       }}
     >
-      <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>手元に入れる</h2>
+      <h2 id="install-bar-heading" style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>
+        手元に入れる
+      </h2>
       <div
         role="tablist"
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          display: "flex",
           gap: 4,
           background: "var(--color-bg)",
           borderRadius: 8,
@@ -87,27 +92,40 @@ export function InstallPanel({ name, title, version, claudeCodeOnly }: InstallPa
         </button>
       </div>
 
-      {tab === "code" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={textStyle}>Claude にこう頼みます。</p>
-          <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+      <div className="install-bar__body" style={{ minWidth: 0 }}>
+        {tab === "code" ? (
+          <>
             <code
+              title={request}
               style={{
                 flex: 1,
-                padding: "12px 14px",
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                alignSelf: "stretch",
+                padding: "0 14px",
                 background: "var(--color-bg)",
                 border: "1px solid var(--color-border)",
                 borderRadius: 8,
-                fontSize: 14,
-                lineHeight: 1.6
+                fontSize: 14
               }}
             >
-              {request}
+              <span
+                style={{
+                  minWidth: 0,
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap"
+                }}
+              >
+                {request}
+              </span>
             </code>
             <button
               type="button"
               onClick={copy}
               style={{
+                flex: "none",
                 minWidth: 72,
                 minHeight: 44,
                 border: "1px solid var(--color-border-input)",
@@ -121,45 +139,37 @@ export function InstallPanel({ name, title, version, claudeCodeOnly }: InstallPa
             >
               {copied ? "コピー済み" : "コピー"}
             </button>
-          </div>
-        </div>
-      ) : claudeCodeOnly ? (
-        <p style={textStyle}>このスキルは大きいため Claude Code でだけ使えます</p>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <a
-            href={`/api/skills/${encodeURIComponent(name)}/versions/${version}/download`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              minHeight: 44,
-              background: "var(--color-primary)",
-              color: "var(--color-surface)",
-              borderRadius: 8,
-              fontWeight: 600,
-              textDecoration: "none"
-            }}
-          >
-            zip をダウンロード
-          </a>
-          <p style={textStyle}>
-            {`claude.ai の「設定 › 機能 › スキル」からアップロードします。Claude に「チームのスキル『${title}』を入れて」と頼んでも、同じ zip を渡してくれます。`}
-          </p>
-        </div>
-      )}
-
-      <div
-        style={{
-          borderTop: "1px solid var(--color-border)",
-          paddingTop: 16,
-          fontSize: 14,
-          color: "var(--color-text-muted)",
-          lineHeight: 1.7
-        }}
-      >
-        新しい版が出ると、次に Claude を開いたときに知らせます。
+          </>
+        ) : claudeCodeOnly ? (
+          <p style={textStyle}>このスキルは大きいため Claude Code でだけ使えます</p>
+        ) : (
+          <>
+            <a
+              href={`/api/skills/${encodeURIComponent(name)}/versions/${version}/download`}
+              style={{
+                flex: "none",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                minHeight: 44,
+                padding: "0 20px",
+                background: "var(--color-primary)",
+                color: "var(--color-surface)",
+                borderRadius: 8,
+                fontWeight: 600,
+                textDecoration: "none"
+              }}
+            >
+              zip をダウンロード
+            </a>
+            <p style={textStyle}>claude.ai の「設定 › 機能 › スキル」からアップロードします。</p>
+          </>
+        )}
       </div>
-    </aside>
+
+      <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
+        新しい版が出ると通知されます
+      </p>
+    </section>
   );
 }

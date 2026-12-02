@@ -40,4 +40,13 @@ describe("画面の枠", () => {
     expect(main.style.maxWidth).toBe("1120px");
     expect(main.style.margin).toContain("auto");
   });
+
+  test("maxWidth を渡すとその幅で中央に寄せる", () => {
+    render(
+      <PageShell current="skills" maxWidth={1240}>
+        <p>本文</p>
+      </PageShell>
+    );
+    expect(screen.getByRole("main").style.maxWidth).toBe("1240px");
+  });
 });

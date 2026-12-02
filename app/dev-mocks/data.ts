@@ -104,19 +104,59 @@ const textBodies: Record<string, string> = {
   "template.md": "# {題名}\n\n## 要約\n\n## 本文\n"
 };
 
+type MockFile = SkillDetailResponse["files"][number];
+
+/** 大規模スキル（proposal-review）用の偽のファイル一式。 */
+const largeSkillFiles: MockFile[] = (() => {
+  const text = (path: string, sizeBytes: number): MockFile => ({ path, sizeBytes, isText: true });
+  const size = (i: number) => 200 + ((i * 937) % 7800);
+  const files: MockFile[] = [text("SKILL.md", 600), text("README.md", 1200)];
+  const refs = [
+    "guide-intro.md",
+    "checklist.md",
+    "missing-note.md",
+    "tone-guide.md",
+    "numbers-guide.md",
+    "customer-view.md",
+    "summary-rules.md",
+    "wording-examples.md",
+    "faq.md",
+    "glossary.md",
+    "quarterly-review-guideline-for-long-running-customer-projects.md"
+  ];
+  refs.forEach((n, i) => {
+    files.push(text(`references/${n}`, size(i)));
+  });
+  files.push(text("references/notes.md", 300));
+  for (let n = 1; n <= 20; n++) {
+    files.push(text(`shared/cases/case-${String(n).padStart(2, "0")}.md`, size(n + 20)));
+  }
+  for (let n = 1; n <= 6; n++) {
+    files.push(text(`shared/frames/frame-${n}.md`, size(n + 50)));
+  }
+  for (const n of ["report-template.md", "comment-template.md", "summary-template.md"]) {
+    files.push(text(`templates/${n}`, 400));
+  }
+  files.push({ path: "assets/overview-diagram.png", sizeBytes: 8 * 1024, isText: false });
+  return files;
+})();
+
 /** 詳細の偽の応答。 */
 export function mockDetail(name: string): SkillDetailResponse | null {
   const skill = mockSkills.find((s) => s.name === name);
   if (!skill) return null;
-  const files = skill.claudeCodeOnly
-    ? [
-        { path: "SKILL.md", sizeBytes: 600, isText: true },
-        { path: "assets/intro.mp4", sizeBytes: skill.sizeBytes - 600, isText: false }
-      ]
-    : [
-        { path: "SKILL.md", sizeBytes: 600, isText: true },
-        { path: "template.md", sizeBytes: 200, isText: true }
-      ];
+  const files =
+    skill.name === "proposal-review"
+      ? largeSkillFiles
+      : skill.claudeCodeOnly
+        ? [
+            { path: "SKILL.md", sizeBytes: 600, isText: true },
+            { path: "assets/intro.mp4", sizeBytes: skill.sizeBytes - 600, isText: false }
+          ]
+        : [
+            { path: "SKILL.md", sizeBytes: 600, isText: true },
+            { path: "template.md", sizeBytes: 200, isText: true }
+          ];
   const versions = Array.from({ length: skill.latestVersion }, (_, i) => ({
     version: skill.latestVersion - i,
     note: i === 0 ? "最新の内容に更新" : null,
@@ -131,7 +171,13 @@ export function mockDetail(name: string): SkillDetailResponse | null {
 
 /** ファイルのプレビュー本文。 */
 export function mockFileBody(path: string): string | null {
-  return textBodies[path] ?? null;
+  const fixed = textBodies[path];
+  if (fixed !== undefined) return fixed;
+  if (path === "references/missing-note.md") return null;
+  const isLargeText = largeSkillFiles.some((f) => f.path === path && f.isText);
+  if (!isLargeText) return null;
+  const name = path.split("/").pop() ?? path;
+  return `# ${name}\n\nこのファイルは画面確認用の見本です。\n\n- 内容を読んで要点を整理します\n- 気になる点を書き出します\n- 最後に結果をまとめます\n`;
 }
 
 export const mockMe = { email: "sato@example.com", isMember: true, role: "admin" as const };

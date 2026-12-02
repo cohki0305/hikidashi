@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -71,6 +73,49 @@ describe("スキルの詳細", () => {
     fireEvent.click(screen.getByRole("button", { name: /template\.md/ }));
     await waitFor(() => expect(screen.getByText(/## 要約/)).toBeTruthy());
     expect(urls.some((url) => url.includes("path=template.md"))).toBe(true);
+  });
+
+  test("本文の最大幅は 1240px で、メタ行は区切り用の span を持たない", async () => {
+    renderPage("minutes-summary");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "議事録まとめ" })).toBeTruthy());
+    expect(screen.getByRole("main").style.maxWidth).toBe("1240px");
+    const meta = document.querySelector(".skill-meta") as HTMLElement;
+    expect(meta).toBeTruthy();
+    const items = meta.querySelectorAll(".skill-meta__item");
+    expect(items.length).toBeGreaterThanOrEqual(1);
+    expect(meta.querySelector('span[aria-hidden="true"][style*="width"]')).toBeNull();
+  });
+
+  test("概要 → 手元に入れる → ファイル → これまでの版の順に並ぶ", async () => {
+    renderPage("minutes-summary");
+    await waitFor(() => expect(screen.getByText(/内容を読む/)).toBeTruthy());
+    const meta = document.querySelector(".skill-meta") as HTMLElement;
+    const install = screen.getByRole("heading", { name: "手元に入れる" });
+    const files = screen.getByText("ファイル", { selector: "span, h2, h3, div" });
+    const history = screen.getByRole("heading", { name: "これまでの版" });
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(meta, install)).toBe(true);
+    expect(follows(install, files)).toBe(true);
+    expect(follows(files, history)).toBe(true);
+  });
+
+  test("大規模スキルは絞り込んで選んだファイルの本文を出し、取得失敗の後も別ファイルを開ける", async () => {
+    const urls: string[] = [];
+    renderPage("proposal-review", recordingFetch(urls));
+    const filter = await screen.findByLabelText("ファイル名で絞り込み");
+    fireEvent.change(filter, { target: { value: "guide" } });
+    fireEvent.click(await screen.findByRole("button", { name: /guide-intro\.md/ }));
+    await waitFor(() => expect(screen.getByText(/# guide-intro\.md/)).toBeTruthy());
+    expect(urls.some((url) => url.includes("guide-intro.md"))).toBe(true);
+
+    fireEvent.change(filter, { target: { value: "missing" } });
+    fireEvent.click(await screen.findByRole("button", { name: /missing-note\.md/ }));
+    await waitFor(() => expect(screen.getByText("中身を読み込めませんでした。")).toBeTruthy());
+
+    fireEvent.change(filter, { target: { value: "guide" } });
+    fireEvent.click(await screen.findByRole("button", { name: /guide-intro\.md/ }));
+    await waitFor(() => expect(screen.getByText(/# guide-intro\.md/)).toBeTruthy());
   });
 
   test("動画入りのスキルは動画の中身を取りに行かない", async () => {
@@ -287,5 +332,36 @@ describe("スキルの詳細", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("削除できませんでした");
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(navigateMock).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe("メタ行の区切り線の CSS", () => {
+  const css = readFileSync(resolve(import.meta.dir, "../styles.css"), "utf8");
+
+  function ruleBody(selector: string, source: string): string {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = source.match(new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`));
+    return match?.[1] ?? "";
+  }
+
+  test(".skill-meta__item は border-left で線を描かない", () => {
+    const body = ruleBody(".skill-meta__item", css);
+    expect(body).not.toBe("");
+    expect(body).not.toMatch(/border-left:\s*1px/);
+  });
+
+  test(".skill-meta__item::before が幅 1px・高さ 16px の短い線を描く", () => {
+    const body = ruleBody(".skill-meta__item::before", css);
+    expect(body).toMatch(/width:\s*1px/);
+    expect(body).toMatch(/height:\s*16px/);
+    expect(body).toContain("background: var(--color-border-input)");
+  });
+
+  test("720px 以下では ::before を出さない", () => {
+    const blocks = css.split("@media (max-width: 720px)").slice(1);
+    const hidden = blocks.some((block) =>
+      /\.skill-meta__item::before\s*\{[^}]*display:\s*none/.test(block)
+    );
+    expect(hidden).toBe(true);
   });
 });
