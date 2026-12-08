@@ -80,13 +80,14 @@ function exchange(
   service: OauthService,
   code: string,
   clientId: string,
-  over: { codeVerifier?: string; redirectUri?: string } = {}
+  over: { codeVerifier?: string; redirectUri?: string; resource?: string } = {}
 ) {
   return service.exchangeCode({
     code,
     codeVerifier: over.codeVerifier ?? VERIFIER,
     clientId,
-    redirectUri: over.redirectUri ?? REDIRECT
+    redirectUri: over.redirectUri ?? REDIRECT,
+    resource: over.resource
   });
 }
 
@@ -129,14 +130,15 @@ describe("コードの再使用", () => {
     ).toBe(true);
   });
 
-  test("2 回目の verifier・client_id・戻り先が違っても、期限が過ぎていても取り消す", async () => {
+  test("2 回目の verifier・client_id・戻り先・resource が違っても、期限が過ぎていても取り消す", async () => {
     for (const { over, wait } of [
       { over: { codeVerifier: "wrong" }, wait: 0 },
       { over: { clientId: "other-client" }, wait: 0 },
       { over: { redirectUri: "https://claude.ai/api/mcp/other" }, wait: 0 },
+      { over: { resource: "https://other.example.test/mcp" }, wait: 0 },
       { over: {}, wait: 10 * MINUTE_MS + 1 }
     ] as {
-      over: { codeVerifier?: string; clientId?: string; redirectUri?: string };
+      over: { codeVerifier?: string; clientId?: string; redirectUri?: string; resource?: string };
       wait: number;
     }[]) {
       const { service, db, advance } = setup();

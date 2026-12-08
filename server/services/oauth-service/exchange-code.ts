@@ -53,16 +53,16 @@ export async function exchangeCode(
   const now = clock();
   const codeHash = await hashToken(input.code);
   const resource = `${deps.issuer}/mcp`;
-  if (input.resource !== undefined && input.resource !== resource) return invalid("invalid_target");
   const found = await deps.requests.findByCodeHash(codeHash);
   if (!found.ok) return found;
   const request = found.value;
-  if (!request) return grantError();
-  // 再使用は、verifier・client_id・戻り先・期限を見る前に取り消す
-  if (request.usedAt !== null) {
+  // 再使用は、resource・verifier・client_id・戻り先・期限を見る前に取り消す
+  if (request && request.usedAt !== null) {
     await revokeReused(deps, request, now.toISOString());
     return grantError();
   }
+  if (input.resource !== undefined && input.resource !== resource) return invalid("invalid_target");
+  if (!request) return grantError();
   if (
     !request.email ||
     (request.resource !== null && request.resource !== resource) ||
