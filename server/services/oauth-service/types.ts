@@ -9,7 +9,13 @@ export type OAuthServiceDeps = {
   clients: Pick<OauthClientRepository, "create" | "findById">;
   requests: Pick<
     OauthRequestRepository,
-    "create" | "findById" | "approve" | "markDenied" | "findByCodeHash" | "consumeCode"
+    | "create"
+    | "findById"
+    | "approve"
+    | "markDenied"
+    | "findByCodeHash"
+    | "consumeCode"
+    | "setGrantId"
   >;
   grants: Pick<
     OauthGrantRepository,
@@ -26,6 +32,8 @@ export type OAuthServiceDeps = {
   /** 認可サーバーの案内の issuer と同じ値。戻り先に iss として付ける（RFC 9207） */
   issuer: string;
   now?: () => Date;
+  /** 省くと console.error。コードやトークンの値は渡さない */
+  logError?: (message: string, context: Record<string, unknown>) => void;
 };
 
 export type AuthorizeParams = {

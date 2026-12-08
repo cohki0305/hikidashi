@@ -102,6 +102,23 @@ describe("OauthRequestRepository", () => {
     expect(await repository.consumeCode(CODE_HASH, NOW)).toEqual({ ok: true, value: null });
   });
 
+  test("指定した頼みにだけ、つながりの id を記録する", async () => {
+    const { db, repository } = setup();
+    await seedClient(db);
+    await seedRequest(repository, "request-1", EXPIRES);
+    await seedRequest(repository, "request-2", EXPIRES);
+
+    expect(await repository.setGrantId("request-1", "grant-1")).toEqual({
+      ok: true,
+      value: undefined
+    });
+
+    expect(await repository.findById("request-1")).toMatchObject({
+      value: { grantId: "grant-1" }
+    });
+    expect(await repository.findById("request-2")).toMatchObject({ value: { grantId: null } });
+  });
+
   test("期限が切れた頼みは許可できない", async () => {
     const { db, repository } = setup();
     await seedClient(db);
