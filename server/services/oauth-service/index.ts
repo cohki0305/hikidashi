@@ -1,7 +1,14 @@
-import { isCodeChallenge, verifyS256 } from "@/server/lib/oauth/pkce";
+import { isCodeChallenge } from "@/server/lib/oauth/pkce";
 import { redirectWith } from "@/server/lib/oauth/redirect-uri";
 import { generateToken, hashToken } from "@/server/lib/oauth/token";
 import { conflict, invalid, notFound, ok, type Result } from "@/server/lib/result";
+import {
+  ACCESS_TTL_SECONDS,
+  type CodeExchangeInput,
+  exchangeCode,
+  grantError,
+  REFRESH_TTL_MS
+} from "./exchange-code";
 import { type ClientRegistrationInput, type RegisteredClient, registerClient } from "./register";
 import type {
   AuthorizationStart,
@@ -13,15 +20,10 @@ import type {
 
 const MINUTE_MS = 60_000;
 const REQUEST_TTL_MS = 10 * MINUTE_MS;
-const ACCESS_TTL_SECONDS = 3600;
-const REFRESH_TTL_MS = 30 * 24 * 60 * MINUTE_MS;
 
 const EXPIRED_MESSAGE = "この画面は期限が切れました。Claude の画面からもう一度つないでください。";
 const ALREADY_HANDLED_MESSAGE = "すでに処理されています";
 const REQUEST_NOT_FOUND_MESSAGE = "つなぐ頼みが見つかりません";
-
-/** RFC 6749 のエラーは message にコード（`invalid_grant` など）を入れて返す。 */
-const grantError = () => invalid("invalid_grant");
 
 /** OAuth の認可サーバー。登録・許可・コードの引き換え・トークンの更新を担う。 */
 export class OauthService {
@@ -163,61 +165,9 @@ export class OauthService {
     });
   }
 
-  /**
-   * コードを引き換えて、アクセストークン・refresh・つながりを作る。
-   * 失敗はすべて invalid_grant（RFC 6749）。
-   */
-  async exchangeCode(input: {
-    code: string;
-    resource?: string;
-    codeVerifier: string;
-    clientId: string;
-    redirectUri: string;
-  }): Promise<Result<TokenSet>> {
-    const now = this.now();
-    const codeHash = await hashToken(input.code);
-    const resource = `${this.deps.issuer}/mcp`;
-    if (input.resource !== undefined && input.resource !== resource)
-      return invalid("invalid_target");
-    const found = await this.deps.requests.findByCodeHash(codeHash);
-    if (!found.ok) return found;
-    const request = found.value;
-    if (!request) return grantError();
-    if (
-      !request.email ||
-      request.usedAt !== null ||
-      (request.resource !== null && request.resource !== resource) ||
-      request.expiresAt <= now.toISOString() ||
-      request.clientId !== input.clientId ||
-      request.redirectUri !== input.redirectUri ||
-      !(await verifyS256(input.codeVerifier, request.codeChallenge))
-    )
-      return grantError();
-
-    const consumed = await this.deps.requests.consumeCode(codeHash, this.now().toISOString());
-    if (!consumed.ok) return consumed;
-    if (!consumed.value) return grantError();
-    const refreshToken = generateToken("refresh");
-    const grant = await this.deps.grants.create({
-      resource,
-      email: request.email,
-      clientId: request.clientId,
-      refreshTokenHash: await hashToken(refreshToken),
-      refreshExpiresAt: new Date(now.getTime() + REFRESH_TTL_MS).toISOString(),
-      createdAt: now.toISOString()
-    });
-    if (!grant.ok) return grant;
-    if (!grant.value) return grantError();
-
-    const accessToken = generateToken("access");
-    const saved = await this.deps.accessTokens.create({
-      tokenHash: await hashToken(accessToken),
-      grantId: grant.value.id,
-      expiresAt: new Date(now.getTime() + ACCESS_TTL_SECONDS * 1000).toISOString()
-    });
-    if (!saved.ok) return saved;
-
-    return ok({ accessToken, refreshToken, expiresIn: ACCESS_TTL_SECONDS });
+  /** コードを引き換えて、トークンを出す。中身は exchange-code.ts */
+  exchangeCode(input: CodeExchangeInput): Promise<Result<TokenSet>> {
+    return exchangeCode(this.deps, () => this.now(), input);
   }
 
   /** refresh を回転させる。使い終わった値がもう一度来たら grant ごと取り消す。 */

@@ -105,6 +105,20 @@ export class OauthRequestRepository {
     }
   }
 
+  /** コードの引き換えで作ったつながりを頼みに記録する。コードの再使用で取り消すために使う。 */
+  async setGrantId(requestId: string, grantId: string): Promise<Result<void>> {
+    try {
+      await this.db
+        .update(oauthRequests)
+        .set({ grantId })
+        .where(eq(oauthRequests.id, requestId))
+        .run();
+      return ok(undefined);
+    } catch {
+      return upstream("つなぐ頼みにつながりを記録できませんでした");
+    }
+  }
+
   /** コードを使い済みにして頼みを返す。同じコードで 1 回だけ成功する。 */
   async consumeCode(codeHash: string, now: string): Promise<Result<OauthRequestRow | null>> {
     try {
